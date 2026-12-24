@@ -30,11 +30,16 @@ export async function POST(request: Request) {
         FROM promotion_actions p
         JOIN linkedin_accounts a
           ON a.id = p.account_id
+        JOIN campaigns campaign ON campaign.id=p.campaign_id
         WHERE p.status = 'approved'
           AND p.approved_at IS NOT NULL
           AND p.channel = 'LinkedIn'
           AND p.scheduled_at <= NOW()
           AND a.token_expires_at > NOW()
+          AND campaign.growth_state NOT IN ('paused','stopped','completed','goal_achieved')
+          AND (campaign.growth_ends_at IS NULL OR campaign.growth_ends_at > NOW())
+          AND NOT EXISTS (SELECT 1 FROM promotion_actions recent WHERE recent.account_id=p.account_id AND recent.channel=p.channel AND recent.id<>p.id AND (recent.status IN ('processing','uncertain') OR (recent.status='published' AND recent.published_at>NOW()-interval '24 hours')))
+          AND pg_try_advisory_xact_lock(hashtextextended('promotion-account:'||p.account_id::text,0))
         ORDER BY p.scheduled_at, p.id
         LIMIT 1
         FOR UPDATE OF p SKIP LOCKED
