@@ -50,14 +50,38 @@ export default function Dashboard() {
   }
 
   useEffect(() => {
-    try { setCampaigns(JSON.parse(localStorage.getItem("reachboost-campaigns-v1") || "[]")); }
-    catch { setError("Saved campaigns could not be loaded."); }
-    setReady(true);
+    const timer = window.setTimeout(() => {
+      try {
+        const saved = JSON.parse(
+          localStorage.getItem("reachboost-campaigns-v1") || "[]"
+        );
+        if (!Array.isArray(saved)) {
+          throw new Error("Invalid saved campaigns");
+        }
+        setCampaigns(saved);
+        setReady(true);
+      } catch {
+        setError("Saved campaigns could not be loaded.");
+      }
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, []);
+
   useEffect(() => {
-    if (ready) {
-      try { localStorage.setItem("reachboost-campaigns-v1", JSON.stringify(campaigns)); }
-      catch { setError("Browser storage unavailable; changes may not persist."); }
+    if (!ready) return;
+
+    try {
+      localStorage.setItem(
+        "reachboost-campaigns-v1",
+        JSON.stringify(campaigns)
+      );
+    } catch {
+      const timer = window.setTimeout(() => {
+        setError("Browser storage unavailable; changes may not persist.");
+      }, 0);
+
+      return () => window.clearTimeout(timer);
     }
   }, [campaigns, ready]);
 
@@ -67,6 +91,26 @@ export default function Dashboard() {
     if (!response.ok) throw new Error(data.error);
     setResults(data.results);
     setNotice(data.results.length ? "Relevant Hacker News discussions found. Review community rules before sharing." : "No matching discussions found. Try a shorter topic.");
+  }
+
+  async function boostCampaign(campaign: Campaign) {
+    setSelected(campaign.id);
+    setTab("Distribution");
+    setConsent(false);
+    setPublishToken("");
+    setResults([]);
+    setError("");
+    setNotice("");
+    setBusy(true);
+
+    try {
+      await discover(campaign.topic);
+      setNotice("Boost plan ready. Review distribution opportunities.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Boost failed.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function launch() {
@@ -216,7 +260,7 @@ export default function Dashboard() {
       {(tab==="Overview"||tab==="Campaigns"||tab==="Analytics") && <div className="rb-recent card border-0 shadow-sm"><div className="card-body p-3">
         <div className="d-flex align-items-center justify-content-between mb-2"><h5 className="fw-bold mb-0">{tab==="Overview"?"Recent campaigns":"Campaigns"}</h5>{tab==="Overview"&&<button className="btn btn-sm btn-link text-decoration-none" onClick={()=>setTab("Campaigns")}>View all <i className="bi bi-arrow-right"/></button>}</div>
         {!campaigns.length ? <p className="text-muted text-center py-3 mb-0">No campaigns yet.</p> : <div className="table-responsive"><table className="table table-sm align-middle mb-0"><thead className="table-light"><tr className="small text-secondary"><th scope="col">Campaign</th><th scope="col">Views / reach</th><th scope="col">Engagements</th><th scope="col">Growth</th><th scope="col" className="text-end">Actions</th></tr></thead><tbody>
-        {(tab==="Overview"?campaigns.slice(0,2):campaigns).map(c=>{const reach=c.latest?.views??c.manual?.reach;const engagement=c.latest?.likes!=null&&c.latest?.comments!=null?c.latest.likes+c.latest.comments:c.manual?c.manual.reactions+c.manual.comments:null;const growth=c.latest?.views!=null&&c.baseline?.views!=null?c.latest.views-c.baseline.views:null;return <tr key={c.id}><td style={{maxWidth:320}}><div className="d-flex align-items-center gap-2"><span className="rounded d-inline-flex align-items-center justify-content-center flex-shrink-0" style={{width:34,height:34,background:c.platform==="YouTube"?"#fef2f2":"#eff6ff",color:c.platform==="YouTube"?"#dc2626":"#0866ff"}}><i className={"bi bi-"+c.platform.toLowerCase()}/></span><div style={{minWidth:0}}><div className="fw-semibold small text-truncate" title={c.topic}>{c.topic}</div><small className="text-secondary">{c.platform}</small></div></div></td><td className="small">{reach?.toLocaleString()??"—"}</td><td className="small">{engagement?.toLocaleString()??"—"}</td><td className={"small "+(growth!=null&&growth>0?"text-success":growth!=null&&growth<0?"text-danger":"text-secondary")}>{growth==null?"—":(growth>0?"+":"")+growth.toLocaleString()}</td><td className="text-end text-nowrap"><a className="btn btn-sm btn-outline-secondary me-1" href={c.url} target="_blank" rel="noreferrer" title="Open original post" aria-label={"Open original post: "+c.topic}><i className="bi bi-box-arrow-up-right"/></a>{c.platform==="YouTube"&&<button disabled={busy} className="btn btn-sm btn-outline-secondary me-1" title="Refresh statistics" aria-label={"Refresh statistics: "+c.topic} onClick={()=>void refresh(c)}><i className="bi bi-arrow-clockwise"/></button>}<button disabled={busy} className="btn btn-sm btn-outline-primary" onClick={()=>{setConsent(false);setPublishToken("");setSelected(c.id);setTab("Distribution");setResults([]);setNotice("");}}>View</button></td></tr>})}
+        {(tab==="Overview"?campaigns.slice(0,2):campaigns).map(c=>{const reach=c.latest?.views??c.manual?.reach;const engagement=c.latest?.likes!=null&&c.latest?.comments!=null?c.latest.likes+c.latest.comments:c.manual?c.manual.reactions+c.manual.comments:null;const growth=c.latest?.views!=null&&c.baseline?.views!=null?c.latest.views-c.baseline.views:null;return <tr key={c.id}><td style={{maxWidth:320}}><div className="d-flex align-items-center gap-2"><span className="rounded d-inline-flex align-items-center justify-content-center flex-shrink-0" style={{width:34,height:34,background:c.platform==="YouTube"?"#fef2f2":"#eff6ff",color:c.platform==="YouTube"?"#dc2626":"#0866ff"}}><i className={"bi bi-"+c.platform.toLowerCase()}/></span><div style={{minWidth:0}}><div className="fw-semibold small text-truncate" title={c.topic}>{c.topic}</div><small className="text-secondary">{c.platform}</small></div></div></td><td className="small">{reach?.toLocaleString()??"—"}</td><td className="small">{engagement?.toLocaleString()??"—"}</td><td className={"small "+(growth!=null&&growth>0?"text-success":growth!=null&&growth<0?"text-danger":"text-secondary")}>{growth==null?"—":(growth>0?"+":"")+growth.toLocaleString()}</td><td className="text-end text-nowrap"><a className="btn btn-sm btn-outline-secondary me-1" href={c.url} target="_blank" rel="noreferrer" title="Open original post" aria-label={"Open original post: "+c.topic}><i className="bi bi-box-arrow-up-right"/></a>{c.platform==="YouTube"&&<button disabled={busy} className="btn btn-sm btn-outline-secondary me-1" title="Refresh statistics" aria-label={"Refresh statistics: "+c.topic} onClick={()=>void refresh(c)}><i className="bi bi-arrow-clockwise"/></button>}<button disabled={busy} className="btn btn-sm btn-outline-primary" onClick={()=>void boostCampaign(c)}><i className="bi bi-rocket-takeoff me-1"/>Boost</button></td></tr>})}
         </tbody></table></div>}
       </div></div>}
       </div>
