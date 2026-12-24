@@ -5,8 +5,8 @@ if (!token) {
   process.exit(1);
 }
 
-const endpoint =
-  "http://127.0.0.1:3000/api/promotions/execute";
+const base=process.env.REACHBOOST_INTERNAL_URL||"http://127.0.0.1:3000";
+const endpoints=["/api/promotions/execute","/api/youtube/metadata/execute"];
 
 let running = true;
 
@@ -21,13 +21,14 @@ process.on("SIGTERM", () => {
 console.log("ReachBoost promotion worker started");
 
 while (running) {
+  for(const endpoint of endpoints){
   try {
-    const response = await fetch(endpoint, {
+    const response = await fetch(new URL(endpoint,base), {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`
       },
-      signal: AbortSignal.timeout(30000)
+      signal: AbortSignal.timeout(60000)
     });
 
     const result = await response.json();
@@ -49,6 +50,7 @@ while (running) {
     console.log("Promotion service unavailable");
   }
 
+  }
   if (running) {
     await new Promise(resolve =>
       setTimeout(resolve, 30000)
