@@ -169,11 +169,11 @@ export default function Dashboard() {
   const engagements = tracked.reduce((sum, c) => sum + (c.latest?.likes ?? 0) + (c.latest?.comments ?? 0), 0);
   const manualEngagements = campaigns.reduce((sum,c)=>sum+(c.manual?.reactions??0)+(c.manual?.comments??0),0);
   return (
-    <div className="rb-workspace d-flex flex-column flex-lg-row" style={{background:"#f4f6fb"}}>
-      <aside className="p-3 text-white" style={{background:"#111827",minWidth:220}}>
+    <div className="rb-workspace d-flex flex-column flex-lg-row" style={{background:"#f6f5f1"}}>
+      <aside className="p-3" style={{background:"#ffffff",minWidth:200}}>
         <div className="rb-sidebar-label"><span className="rb-brand-icon"><i className="bi bi-lightning-charge-fill"/></span><div><strong>Growth workspace</strong><small>Organic distribution</small></div></div>
         <nav className="d-flex flex-wrap flex-lg-column gap-2" aria-label="Workspace navigation">
-          {[["Overview","grid"],["Campaigns","megaphone"],["Distribution","share"],["Analytics","graph-up"],["Settings","gear"]].map(([name,icon])=><button key={name} type="button" aria-current={tab===name?"page":undefined} className="btn text-start text-white" style={{background:tab===name?"#4f46e5":"transparent"}} onClick={()=>{if(name==="Distribution"&&!current&&campaigns.length&&!busy){void boostCampaign(campaigns[0]);}else{setTab(name);}}}><i className={"bi bi-"+icon+" me-2"}/>{name==="Distribution"?"Smart Boost":name}</button>)}
+          {[["Overview","grid"],["Campaigns","megaphone"],["Distribution","share"],["Analytics","graph-up"],["Settings","gear"]].map(([name,icon])=><button key={name} type="button" aria-current={tab===name?"page":undefined} className="btn text-start" style={{background:tab===name?"#e8f1eb":"transparent"}} onClick={()=>{if(name==="Distribution"&&!current&&campaigns.length&&!busy){void boostCampaign(campaigns[0]);}else{setTab(name);}}}><i className={"bi bi-"+icon+" me-2"}/>{name==="Distribution"?"Smart Boost":name}</button>)}
           
         </nav>
       </aside>
@@ -186,12 +186,12 @@ export default function Dashboard() {
       {notice && <div role="status" className="alert alert-info">{notice}</div>}
       {(tab==="Overview"||tab==="Analytics") && <>
       <div className="row g-3 mb-3">
-        {[["Campaigns",campaigns.length,"megaphone"],["YouTube views",tracked.length?views:"—","eye"],["Engagements",tracked.length||campaigns.some(c=>c.manual)?engagements+manualEngagements:"—","heart"],["Distribution clicks","—","cursor"]].map(([label,value,icon])=><div className="col-6 col-xl-3" key={label}><div className="card border-0 shadow-sm h-100"><div className="card-body"><div className="d-flex justify-content-between text-secondary small">{label}<i className={"bi bi-"+icon} style={{color:"#4f46e5"}}/></div><h2 className="fw-bold mt-2 mb-0">{value}</h2></div></div></div>)}
+        {[["Campaigns",campaigns.length,"megaphone"],["YouTube views",tracked.length?views:"—","eye"],["Engagements",tracked.length||campaigns.some(c=>c.manual)?engagements+manualEngagements:"—","heart"],["Distribution clicks","—","cursor"]].map(([label,value,icon])=><div className="col-6 col-xl-3" key={label}><div className="card border-0 shadow-sm h-100"><div className="card-body"><div className="d-flex justify-content-between text-secondary small">{label}<i className={"bi bi-"+icon} style={{color:"#176b54"}}/></div><h2 className="fw-bold mt-2 mb-0">{value}</h2></div></div></div>)}
       </div>
       {tab==="Analytics" && <div className="row g-3 mb-3">
         <div className="col-xl-8"><div className="card border-0 shadow-sm h-100"><div className="card-body p-3">
-        <div className="d-flex justify-content-between align-items-start"><div><h5 className="fw-bold mb-1">Audience growth</h5><p className="small text-secondary mb-2">YouTube views · first vs latest measurement</p></div><span className="small text-secondary"><i className="bi bi-circle-fill me-1" style={{color:"#4f46e5",fontSize:8}}/>Tracked views</span></div>
-        {(()=>{const measured=tracked.filter(c=>c.baseline?.views!=null&&c.latest?.views!=null&&c.baseline.checkedAt!==c.latest.checkedAt);const first=measured.reduce((n,c)=>n+(c.baseline?.views??0),0);const last=measured.reduce((n,c)=>n+(c.latest?.views??0),0);const delta=last-first;const max=Math.max(1,first,last)*1.2;const y=(v:number)=>105-85*v/max;return <><div className="d-flex align-items-center gap-3"><span className="fs-3 fw-bold">{views.toLocaleString()}</span>{measured.length>0&&<span className={"small fw-semibold "+(delta>0?"text-success":delta<0?"text-danger":"text-secondary")}>{delta>0?"+":""}{delta} views</span>}</div>{measured.length?<svg viewBox="0 0 600 125" role="img" aria-label={"First measurement "+first+" views, latest "+last+" views"} style={{width:"100%",height:70}} preserveAspectRatio="none"><defs><linearGradient id="rb-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#4f46e5" stopOpacity=".20"/><stop offset="100%" stopColor="#4f46e5" stopOpacity="0"/></linearGradient></defs>{[20,48,76,105].map(v=><line key={v} x1="28" x2="575" y1={v} y2={v} stroke="#e5e7eb" strokeDasharray="4 4"/>)}<path d={`M28 105 L28 ${y(first)} L575 ${y(last)} L575 105 Z`} fill="url(#rb-area)"/><path d={`M28 ${y(first)} L575 ${y(last)}`} fill="none" stroke="#4f46e5" strokeWidth="3" vectorEffect="non-scaling-stroke"/><circle cx="28" cy={y(first)} r="4" fill="#4f46e5"/><circle cx="575" cy={y(last)} r="4" fill="#4f46e5"/></svg>:<div className="rounded text-center py-3 my-2" style={{background:"#f5f6ff"}}><i className="bi bi-graph-up fs-4" style={{color:"#4f46e5"}}/><div className="small text-secondary">Collect another measurement to see growth.</div></div>}{measured.length>0&&<div className="d-flex justify-content-between small text-secondary"><span>First · {first}</span><span>Latest · {last}</span></div>}<div className="d-flex justify-content-between align-items-center mt-1"><small className="text-secondary">{measured.length?"Two-point comparison, not daily history":"Historical data not available yet"}</small><button className="btn btn-sm btn-outline-primary" disabled={busy||!tracked.length} onClick={()=>{if(tracked[0])void refresh(tracked[0]);}}><i className="bi bi-arrow-clockwise me-1"/>Refresh latest campaign</button></div></>})()}
+        <div className="d-flex justify-content-between align-items-start"><div><h5 className="fw-bold mb-1">Audience growth</h5><p className="small text-secondary mb-2">YouTube views · first vs latest measurement</p></div><span className="small text-secondary"><i className="bi bi-circle-fill me-1" style={{color:"#176b54",fontSize:8}}/>Tracked views</span></div>
+        {(()=>{const measured=tracked.filter(c=>c.baseline?.views!=null&&c.latest?.views!=null&&c.baseline.checkedAt!==c.latest.checkedAt);const first=measured.reduce((n,c)=>n+(c.baseline?.views??0),0);const last=measured.reduce((n,c)=>n+(c.latest?.views??0),0);const delta=last-first;const max=Math.max(1,first,last)*1.2;const y=(v:number)=>105-85*v/max;return <><div className="d-flex align-items-center gap-3"><span className="fs-3 fw-bold">{views.toLocaleString()}</span>{measured.length>0&&<span className={"small fw-semibold "+(delta>0?"text-success":delta<0?"text-danger":"text-secondary")}>{delta>0?"+":""}{delta} views</span>}</div>{measured.length?<svg viewBox="0 0 600 125" role="img" aria-label={"First measurement "+first+" views, latest "+last+" views"} style={{width:"100%",height:70}} preserveAspectRatio="none"><defs><linearGradient id="rb-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#176b54" stopOpacity=".20"/><stop offset="100%" stopColor="#176b54" stopOpacity="0"/></linearGradient></defs>{[20,48,76,105].map(v=><line key={v} x1="28" x2="575" y1={v} y2={v} stroke="#e5e7eb" strokeDasharray="4 4"/>)}<path d={`M28 105 L28 ${y(first)} L575 ${y(last)} L575 105 Z`} fill="url(#rb-area)"/><path d={`M28 ${y(first)} L575 ${y(last)}`} fill="none" stroke="#176b54" strokeWidth="3" vectorEffect="non-scaling-stroke"/><circle cx="28" cy={y(first)} r="4" fill="#176b54"/><circle cx="575" cy={y(last)} r="4" fill="#176b54"/></svg>:<div className="rounded text-center py-3 my-2" style={{background:"#eef4ee"}}><i className="bi bi-graph-up fs-4" style={{color:"#176b54"}}/><div className="small text-secondary">Collect another measurement to see growth.</div></div>}{measured.length>0&&<div className="d-flex justify-content-between small text-secondary"><span>First · {first}</span><span>Latest · {last}</span></div>}<div className="d-flex justify-content-between align-items-center mt-1"><small className="text-secondary">{measured.length?"Two-point comparison, not daily history":"Historical data not available yet"}</small><button className="btn btn-sm btn-outline-primary" disabled={busy||!tracked.length} onClick={()=>{if(tracked[0])void refresh(tracked[0]);}}><i className="bi bi-arrow-clockwise me-1"/>Refresh latest campaign</button></div></>})()}
         </div></div></div>
         <div className="col-xl-4"><div className="card border-0 shadow-sm h-100"><div className="card-body p-3"><h5 className="fw-bold mb-2">Platform performance</h5>{platforms.map(p=><div className="d-flex align-items-center gap-2 border-bottom py-2" key={p}><i className={"bi bi-"+p.toLowerCase()+" fs-4"} style={{color:p==="YouTube"?"#dc2626":"#0866ff"}}/><span>{p}</span><span className="ms-auto small text-secondary">{p==="YouTube"?(tracked.length?views+" views":"No data"):"Manual tracking"}</span></div>)}</div></div></div>
       </div>}</>}
@@ -284,38 +284,48 @@ export default function Dashboard() {
       </div></div>}
       </div>
       <style jsx global>{`
-        .rb-workspace {background:#f5f7fb!important;color:#18243b;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
-        .rb-workspace>aside {background:#111d32!important;min-width:220px;}
+        .rb-workspace {background:#f6f5f1!important;color:#252c28;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
+        .rb-workspace>aside {background:#ffffff!important;min-width:200px;border-right:1px solid #e4e5de;}
         .rb-sidebar-label {display:flex;align-items:center;gap:10px;margin:4px 0 24px;font-size:13px;}
-        .rb-sidebar-label small {display:block;color:#a5b4cb;font-size:11px;}
-        .rb-brand-icon {background:#5146e5;border-radius:10px;padding:9px;font-size:18px;}
+        .rb-sidebar-label small {display:block;color:#737c74;font-size:11px;}
+        .rb-brand-icon {background:#176b54;color:white;border-radius:10px;padding:9px;font-size:18px;}
         .rb-workspace nav .btn {border:0;border-radius:9px;padding:10px 12px;font-size:14px;}
-        .rb-workspace nav .btn:hover {background:#263650!important;}
-        .rb-workspace nav .btn[aria-current=page] {background:#5146e5!important;}
+        .rb-workspace nav .btn:hover {background:#edf2ed!important;}
+        .rb-workspace nav .btn[aria-current=page] {background:#e8f1eb!important;color:#14543f!important;font-weight:650;}
         .rb-main h1 {font-size:1.85rem;letter-spacing:-.045em;}
         .rb-main h5 {font-size:1rem;font-weight:650;letter-spacing:-.015em;}
         .rb-main .btn {border-radius:8px;font-size:.85rem;}
-        .rb-main .btn-primary {background:#5146e5;border-color:#5146e5;}
-        .rb-main .form-control,.rb-main .form-select {border-color:#dce2ed;border-radius:8px;font-size:.9rem;}
-        .rb-main .card {border:1px solid #e4e9f2!important;box-shadow:0 2px 8px #17243b08!important;}
-        .rb-main .table th {font-size:.72rem;font-weight:600;white-space:normal;color:#64748b;background:#f6f8fc;}
-        .rb-main .table td {border-color:#edf0f6;}
-        .rb-main .rb-hero {background:linear-gradient(115deg,#24356b,#5146e5);color:white;border:0!important;}
-        .rb-hero p,.rb-eyebrow {color:#e0e7ff;}
+        .rb-main .btn-primary {background:#176b54;border-color:#176b54;}
+        .rb-main .form-control,.rb-main .form-select {border-color:#dcded6;border-radius:8px;font-size:.9rem;}
+        .rb-main .card {border:1px solid #e4e5de!important;box-shadow:0 2px 8px #17243b08!important;}
+        .rb-main .table th {font-size:.72rem;font-weight:600;white-space:normal;color:#68736b;background:#f7f7f3;}
+        .rb-main .table td {border-color:#eeeee8;}
+        .rb-main .rb-hero {background:#e8efe7;color:#243d30;border:1px solid #d8e3d7!important;}
+        .rb-hero p,.rb-eyebrow {color:#526b5a;}
         .rb-eyebrow {letter-spacing:.12em;font-size:10px;}
         .rb-platform-icon {font-size:2rem;}
-        .rb-status {display:inline-block;background:#f0f3f9;color:#475569;border-radius:6px;padding:4px 8px;font-size:11px;}
-        .rb-main .rb-boost-summary {border-left:3px solid #5146e5!important;}
+        .rb-status {display:inline-block;background:#eef0e9;color:#475569;border-radius:6px;padding:4px 8px;font-size:11px;}
+        .rb-main .rb-boost-summary {border-left:3px solid #176b54!important;}
         .rb-boost-strip {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
-        .rb-boost-strip>div {background:white;border:1px solid #e4e9f2;border-radius:10px;padding:10px 14px;}
+        .rb-boost-strip>div {background:white;border:1px solid #e4e5de;border-radius:10px;padding:10px 14px;}
         .rb-boost-strip strong {display:block;font-size:1.35rem;}
-        .rb-audience-grid {display:grid;grid-template-columns:minmax(240px,.85fr) minmax(0,1.4fr);gap:12px;align-items:start;}
-        .rb-channel,.rb-result {display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #edf0f6;text-decoration:none;color:#18243b;font-size:13px;}
-        .rb-channel:hover,.rb-result:hover {color:#5146e5;}
-        .rb-channel small,.rb-result small {display:block;color:#64748b;font-size:11px;}
-        .rb-channel-icon {display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:#eef0ff;color:#5146e5;flex-shrink:0;}
+        .rb-audience-grid {display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,1fr);gap:12px;align-items:start;}
+        .rb-channel,.rb-result {display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #eeeee8;text-decoration:none;color:#252c28;font-size:13px;}
+        .rb-channel:hover,.rb-result:hover {color:#176b54;}
+        .rb-channel small,.rb-result small {display:block;color:#68736b;font-size:11px;}
+        .rb-channel-icon {display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:#e8f1eb;color:#176b54;flex-shrink:0;}
         .rb-result {justify-content:space-between;}
         @media(max-width:767px){.rb-audience-grid{grid-template-columns:1fr;}}
+        .rb-main .btn-outline-primary {--bs-btn-color:#176b54;--bs-btn-border-color:#a9c5b5;--bs-btn-hover-bg:#176b54;--bs-btn-hover-border-color:#176b54;--bs-btn-active-bg:#176b54;--bs-btn-active-border-color:#176b54;}
+        .rb-main .btn-link,.rb-main .text-primary {color:#176b54!important;}
+        .rb-main .btn-primary:hover {background:#12533f;border-color:#12533f;}
+        .rb-main .form-control:focus,.rb-main .form-select:focus {border-color:#83ac96;box-shadow:0 0 0 3px #176b541a;}
+        .rb-channel-icon:has(.bi-reddit),.rb-channel-icon:has(.bi-chat-square-text) {color:#c34c19;background:#fff1e8;}
+        .rb-channel-icon:has(.bi-linkedin),.rb-channel-icon:has(.bi-facebook) {color:#0866c2;background:#edf4fb;}
+        .rb-channel-icon:has(.bi-youtube) {color:#dc2626;background:#fff0f0;}
+        .rb-channels .card-body>p {margin-bottom:6px;}
+        .rb-channel {padding:6px 0;}
+        .rb-channel-icon {width:26px;height:26px;}
         .rb-main .rb-empty {border-style:dashed!important;}
         .rb-main .card {border-radius:12px;}
         .rb-main .card-body {padding:1rem;}
@@ -328,7 +338,7 @@ export default function Dashboard() {
           body:has(.rb-workspace)>main {min-height:0;flex:1 1 0;overflow:hidden;}
           .rb-workspace {height:100%;min-height:0;overflow:hidden;}
           .rb-workspace>aside {overflow-y:auto;}
-          .rb-main {height:100%;min-height:0;overflow:auto;display:flex;flex-direction:column;padding:12px!important;}
+          .rb-main {height:100%;min-height:0;overflow:auto;display:flex;flex-direction:column;padding:18px!important;}
           .rb-main> :not(.rb-recent):not(.rb-discussions):not(.rb-audience-grid) {flex-shrink:0;}
           .rb-audience-grid {min-height:0;flex:1 1 auto;overflow:auto;}
           .rb-distribution>.card:first-of-type {margin-bottom:8px!important;}
