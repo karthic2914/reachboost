@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 type Platform = "LinkedIn" | "Facebook" | "YouTube";
-type Stats = { title: string; views: number | null; likes: number | null; comments: number | null; checkedAt: string };
+type Stats = { title: string; channel?: string; thumbnail?: string | null; tags?: string[]; subscribers?: number | null; views: number | null; likes: number | null; comments: number | null; checkedAt: string };
 type Discussion = { id: string; title: string; url: string; points: number; comments: number; date: string };
 type Campaign = { id: string; platform: Platform; url: string; topic: string; audience: string; createdAt: string; baseline?: Stats; latest?: Stats };
 const platforms: Platform[] = ["LinkedIn", "Facebook", "YouTube"];
@@ -62,24 +62,32 @@ export default function Dashboard() {
     setError(""); setNotice(""); setResults([]);
     const detected = detect(url);
     if (!detected || (platform && platform !== detected)) { setError("Enter a valid HTTPS URL matching your platform."); return; }
-    if (!content.trim()) { setError("Enter a content topic."); return; }
+    if (detected !== "YouTube" && !content.trim()) { setError("Enter a content topic."); return; }
     if (detected === "YouTube" && !/^[A-Za-z0-9_-]{11}$/.test(videoId(url))) { setError("Enter a YouTube video URL."); return; }
-    const campaign: Campaign = { id: crypto.randomUUID(), platform: detected, url: url.trim(), topic: content.trim(), audience: audience.trim(), createdAt: new Date().toISOString() };
-    setCampaigns(previous => [campaign, ...previous]);
-    setSelected(campaign.id);
     setBusy(true);
-    try { await discover(campaign.topic); }
-    catch (e) { setError(e instanceof Error ? e.message : "Discovery failed."); }
+    try {
+      const stats = detected === "YouTube" ? await fetchStats(url) : undefined;
+      const topic = content.trim() || stats?.tags?.slice(0, 2).join(" ").slice(0, 200) || stats?.title.slice(0, 200) || "";
+      const campaign: Campaign = { id: crypto.randomUUID(), platform: detected, url: url.trim(), topic, audience: audience.trim(), createdAt: new Date().toISOString(), baseline: stats, latest: stats };
+      setCampaigns(previous => [campaign, ...previous]);
+      setSelected(campaign.id);
+      setContent(topic);
+      await discover(topic);
+    } catch (e) { setError(e instanceof Error ? e.message : "Campaign failed."); }
     finally { setBusy(false); }
+  }
+
+  async function fetchStats(value: string): Promise<Stats> {
+    const response = await fetch("/api/stats?id=" + encodeURIComponent(videoId(value)));
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Statistics unavailable.");
+    return data;
   }
 
   async function refresh(campaign: Campaign) {
     setError(""); setNotice(""); setBusy(true);
     try {
-      const response = await fetch("/api/stats?id=" + encodeURIComponent(videoId(campaign.url)));
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error);
-      const stats: Stats = data;
+      const stats = await fetchStats(campaign.url);
       setCampaigns(previous => previous.map(c => c.id === campaign.id ? { ...c, baseline: c.baseline ?? stats, latest: stats } : c));
       setNotice("YouTube statistics updated.");
     } catch (e) { setError(e instanceof Error ? e.message : "Statistics unavailable."); }
@@ -109,8 +117,8 @@ export default function Dashboard() {
           </div>
           <label htmlFor="post-url" className="form-label">Social Media Post URL</label>
           <input id="post-url" type="url" required className="form-control mb-3" placeholder={"Enter your " + (platform || "social media") + " URL"} value={url} onChange={e => { setUrl(e.target.value); const p = detect(e.target.value); if (p) setPlatform(p); }} />
-          <label htmlFor="topic" className="form-label">Content Topic</label>
-          <input id="topic" required maxLength={200} className="form-control mb-3" placeholder="e.g. AI coding tools" value={content} onChange={e => setContent(e.target.value)} />
+          <label htmlFor="topic" className="form-label">Content Topic {platform === "YouTube" ? "(optional — auto-suggested from video)" : ""}</label>
+          <input id="topic" required={platform !== "YouTube"} maxLength={200} className="form-control mb-3" placeholder="e.g. AI coding tools" value={content} onChange={e => setContent(e.target.value)} />
           <label htmlFor="audience" className="form-label">Target Audience (optional)</label>
           <input id="audience" className="form-control mb-3" placeholder="e.g. Technology professionals" value={audience} onChange={e => setAudience(e.target.value)} />
           <button disabled={busy || !ready} className="btn btn-primary px-4"><i className="bi bi-rocket-takeoff me-2" />{busy ? "Working…" : "Boost My Reach"}</button>
@@ -118,6 +126,20 @@ export default function Dashboard() {
         {error && <div role="alert" className="alert alert-warning mt-3">{error}</div>}
         {notice && <div role="status" className="alert alert-info mt-3">{notice}</div>}
       </div></div>
+      {current?.latest && <div className="card border-0 shadow-sm mb-4"><div className="card-body p-4">
+        <h4>YouTube Video Intelligence</h4>
+        <h5>{current.latest.title}</h5>
+        <p className="text-muted">{current.latest.channel}</p>
+        <div className="row g-3 mb-3">
+          {[["Views", current.latest.views], ["Likes", current.latest.likes], ["Comments", current.latest.comments], ["Channel subscribers", current.latest.subscribers]].map(([label, value]) => <div className="col-6 col-md-3" key={label}><div className="border rounded p-3"><small>{label}</small><h3>{typeof value === "number" ? value.toLocaleString() : "Unavailable"}</h3></div></div>)}
+        </div>
+        <p className="small text-muted">Reported by YouTube at {new Date(current.latest.checkedAt).toLocaleString()}. Subscriber count is channel-wide and may be rounded.</p>
+        <p>Video tags: {current.latest.tags?.join(", ") || "Not available"}</p>
+        <button className="btn btn-outline-primary" disabled={busy} onClick={() => void refresh(current)}>Refresh statistics</button>
+        <h5 className="mt-4">Organic growth actions</h5>
+        <ul><li>Share the video with relevant communities only where permitted.</li><li>Invite viewers to answer a specific question about the video.</li><li>Use YouTube Studio to review retention and thumbnail click-through rate.</li></ul>
+        <p className="small text-muted">No automatic views, likes, comments or subscriptions are generated.</p>
+      </div></div>}
       {current && <div className="card border-0 shadow-sm mb-4"><div className="card-body p-4">
         <h4>Audience Discovery: {current.topic}</h4>
         <p className="text-muted">Public Hacker News discussions matched by topic. Audience filtering is not yet implemented.</p>
