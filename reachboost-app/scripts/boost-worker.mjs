@@ -40,18 +40,23 @@ async function tick() {
       } catch { error = "YouTube measurement unavailable; will retry."; }
     }
     try {
-      const search = new URL("https://hn.algolia.com/api/v1/search");
-      search.search = new URLSearchParams({query:job.topic.slice(0,200),tags:"story",hitsPerPage:"30",numericFilters:"created_at_i>"+Math.floor(Date.now()/1000-90*86400)}).toString();
-      const response = await fetch(search,{signal:AbortSignal.timeout(8000)});
-      if (!response.ok) throw Error("Discovery unavailable");
-      const hits = (await response.json()).hits || [];
-      const terms = job.topic.toLowerCase().match(/[a-z0-9]{3,}/g) || [];
-      const opportunities = hits.filter(h=>h.title && /^\d+$/.test(h.objectID||"")).map(h=>{
-        const title=h.title.toLowerCase();
-        const relevance=terms.length?terms.filter(t=>title.includes(t)).length/terms.length:0;
-        return {platform:"Hacker News",title:h.title,url:"https://news.ycombinator.com/item?id="+h.objectID,relevance,points:h.points||0,comments:h.num_comments||0,publicationAuthorized:false};
-      }).filter(h=>h.relevance>=0.5).sort((a,b)=>b.relevance-a.relevance || (b.comments*2+b.points)-(a.comments*2+a.points)).slice(0,10);
-      await client.query(`INSERT INTO content_intelligence(campaign_id,opportunities,analysis_status) VALUES($1,$2::jsonb,'discovery_ready') ON CONFLICT(campaign_id) DO UPDATE SET opportunities=EXCLUDED.opportunities,updated_at=NOW()`,[job.campaign_id,JSON.stringify(opportunities)]);
+      const stop = new Set(["the","and","for","with","from","this","that","your","about","are","how","what","tools"]);
+      const terms = [...new Set((job.topic.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu)||[]).filter(t=>!stop.has(t)))].slice(0,8);
+      const query = terms.slice(0,3).join(" ") || job.topic.slice(0,100);
+      const cutoff = Math.floor(Date.now()/1000)-90*86400;
+      const hn = new URL("https://hn.algolia.com/api/v1/search");
+      hn.search = new URLSearchParams({query,tags:"story",hitsPerPage:"40",numericFilters:"created_at_i>"+cutoff}).toString();
+      const se = new URL("https://api.stackexchange.com/2.3/search/advanced");
+      se.search = new URLSearchParams({site:"stackoverflow",q:query,fromdate:String(cutoff),sort:"relevance",pagesize:"30"}).toString();
+      const get = async url => {const response=await fetch(url,{signal:AbortSignal.timeout(8000)});if(!response.ok)throw Error("Source unavailable");return response.json();};
+      const sources = await Promise.allSettled([get(hn),get(se)]);
+      if(sources.every(x=>x.status==="rejected"))throw Error("Discovery unavailable");
+      const candidates=[];
+      if(sources[0].status==="fulfilled")for(const h of sources[0].value.hits||[])if(h.title&&/^\d+$/.test(h.objectID||""))candidates.push({platform:"Hacker News",title:h.title,url:"https://news.ycombinator.com/item?id="+h.objectID,points:h.points||0,comments:h.num_comments||0,date:h.created_at});
+      if(sources[1].status==="fulfilled")for(const h of sources[1].value.items||[])if(h.title&&Number.isSafeInteger(h.question_id))candidates.push({platform:"Stack Overflow",title:h.title,url:"https://stackoverflow.com/questions/"+h.question_id,points:h.score||0,comments:h.answer_count||0,date:new Date(h.creation_date*1000).toISOString(),tags:h.tags||[]});
+      const opportunities=candidates.map(h=>{const words=new Set((h.title+" "+(h.tags||[]).join(" ")).toLowerCase().match(/[\p{L}\p{N}]{2,}/gu)||[]);const matched=terms.filter(t=>words.has(t));return {...h,relevance:terms.length?matched.length/terms.length:0,matchedTerms:matched,publicationAuthorized:false,distributionMode:"research_only"};}).filter(h=>h.relevance>=0.5&&Date.parse(h.date)>=cutoff*1000).sort((a,b)=>b.relevance-a.relevance||Math.log1p(Math.max(0,b.points)+b.comments)-Math.log1p(Math.max(0,a.points)+a.comments)).slice(0,15);
+      await client.query(`INSERT INTO content_intelligence(campaign_id,opportunities,analysis_status) VALUES($1,$2::jsonb,'discovery_ready') ON CONFLICT(campaign_id) DO UPDATE SET opportunities=EXCLUDED.opportunities,analysis_status=EXCLUDED.analysis_status,updated_at=NOW()`,[job.campaign_id,JSON.stringify(opportunities)]);
+      if(sources.some(x=>x.status==="rejected"))error=[error,"Some discovery sources unavailable."].filter(Boolean).join(" ");
     } catch { error = [error,"Audience discovery unavailable; will retry."].filter(Boolean).join(" "); }
     await client.query("UPDATE boost_jobs SET state='monitoring',next_run=NOW()+interval '1 hour',last_error=$2,updated_at=NOW() WHERE id=$1",[job.id,error]);
     await client.query("COMMIT");
