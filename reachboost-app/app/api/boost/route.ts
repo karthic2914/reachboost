@@ -64,6 +64,8 @@ export async function GET(request: Request) {
     const result = await pool.query(`SELECT j.id,j.campaign_id,j.state,j.last_error,j.updated_at,j.next_run,p.is_published,c.growth_state,c.growth_started_at,c.growth_ends_at,c.growth_finished_at,
       (SELECT COALESCE(json_agg(row_to_json(g) ORDER BY g.metric),'[]'::json) FROM campaign_goals g WHERE g.campaign_id=j.campaign_id) AS goals,
       (SELECT COALESCE(json_agg(json_build_object('id',pa.id,'status',pa.status,'external_post_id',pa.external_post_id,'published_at',pa.published_at,'last_error',pa.last_error) ORDER BY pa.id),'[]'::json) FROM promotion_actions pa WHERE pa.campaign_id=j.campaign_id) AS promotions,
+      (SELECT metadata->'strategy' FROM content_intelligence WHERE campaign_id=j.campaign_id) AS growth_strategy,
+      (SELECT COALESCE(json_agg(row_to_json(t) ORDER BY t.recorded_at),'[]'::json) FROM (SELECT recorded_at,views,likes,comments,subscribers,source FROM analytics WHERE campaign_id=j.campaign_id AND source='youtube' ORDER BY recorded_at DESC LIMIT 168) t) AS measurement_history,
       (SELECT metadata->'searchVisibility' FROM content_intelligence WHERE campaign_id=j.campaign_id) AS search_visibility,
       (SELECT count(*) FROM click_events WHERE public_post_id=p.id) AS clicks,
       (SELECT row_to_json(a) FROM analytics a WHERE a.campaign_id=j.campaign_id ORDER BY recorded_at DESC LIMIT 1) AS latest
