@@ -1,0 +1,105 @@
+import { NextResponse } from "next/server";
+import { timingSafeEqual } from "node:crypto";
+import { pool } from "../../../lib/db";
+import { publishLinkedIn } from "../../../lib/linkedin-publisher";
+
+export async function POST(request: Request) {
+  const secret = process.env.REACHBOOST_ADMIN_TOKEN;
+
+  const actual = Buffer.from(
+    request.headers.get("authorization") || ""
+  );
+
+  const expected = Buffer.from("Bearer " + secret);
+
+  if (
+    !secret ||
+    actual.length !== expected.length ||
+    !timingSafeEqual(actual, expected)
+  ) {
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401 }
+    );
+  }
+
+  try {
+    const result = await pool.query(`
+      WITH next_action AS (
+        SELECT p.id
+        FROM promotion_actions p
+        JOIN linkedin_accounts a
+          ON a.id = p.account_id
+        WHERE p.status = 'approved'
+          AND p.approved_at IS NOT NULL
+          AND p.channel = 'LinkedIn'
+          AND p.scheduled_at <= NOW()
+          AND a.token_expires_at > NOW()
+        ORDER BY p.scheduled_at, p.id
+        LIMIT 1
+        FOR UPDATE OF p SKIP LOCKED
+      )
+      UPDATE promotion_actions p
+      SET status = 'processing'
+      FROM next_action n, campaigns c
+      WHERE p.id = n.id
+        AND c.id = p.campaign_id
+      RETURNING p.*, c.post_url
+    `);
+
+    const action = result.rows[0];
+
+    if (!action) {
+      return NextResponse.json({
+        status: "idle",
+        message: "No approved promotions"
+      });
+    }
+
+    try {
+      const published = await publishLinkedIn(
+        String(action.account_id),
+        action.post_url,
+        action.title,
+        action.commentary
+      );
+
+      await pool.query(`
+        UPDATE promotion_actions
+        SET status = 'published',
+            published_at = NOW(),
+            external_post_id = $2,
+            last_error = NULL
+        WHERE id = $1
+          AND status = 'processing'
+      `, [action.id, published.postId]);
+
+      return NextResponse.json({
+        status: "published",
+        actionId: action.id,
+        postId: published.postId
+      });
+
+    } catch {
+      await pool.query(`
+        UPDATE promotion_actions
+        SET status = 'uncertain',
+            last_error = 'Publication requires verification'
+        WHERE id = $1
+          AND status = 'processing'
+      `, [action.id]);
+
+      return NextResponse.json({
+        status: "uncertain",
+        actionId: action.id,
+        message: "Verify before retrying"
+      }, { status: 502 });
+    }
+
+  } catch {
+    return NextResponse.json(
+      { error: "Promotion execution unavailable" },
+      { status: 503 }
+    );
+  }
+}
