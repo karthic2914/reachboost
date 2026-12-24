@@ -68,6 +68,8 @@ export async function GET(request: Request) {
       (SELECT metadata->'keywordIntelligence' FROM content_intelligence WHERE campaign_id=j.campaign_id) AS keyword_intelligence,
       (SELECT audience FROM content_intelligence WHERE campaign_id=j.campaign_id) AS audience_intelligence,
       (SELECT opportunities FROM content_intelligence WHERE campaign_id=j.campaign_id) AS audience_opportunities,
+      (SELECT metadata->'youtubeAudience' FROM content_intelligence WHERE campaign_id=j.campaign_id) AS youtube_audience,
+      (SELECT metadata->'optimization' FROM content_intelligence WHERE campaign_id=j.campaign_id) AS optimization,
       (SELECT metadata->'strategy' FROM content_intelligence WHERE campaign_id=j.campaign_id) AS growth_strategy,
       (SELECT COALESCE(json_agg(row_to_json(t) ORDER BY t.recorded_at),'[]'::json) FROM (SELECT recorded_at,views,likes,comments,subscribers,source FROM analytics WHERE campaign_id=j.campaign_id AND source='youtube' ORDER BY recorded_at DESC LIMIT 168) t) AS measurement_history,
       (SELECT metadata->'searchVisibility' FROM content_intelligence WHERE campaign_id=j.campaign_id) AS search_visibility,
