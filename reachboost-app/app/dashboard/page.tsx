@@ -171,9 +171,9 @@ export default function Dashboard() {
   return (
     <div className="rb-workspace d-flex flex-column flex-lg-row" style={{background:"#f6f5f1"}}>
       <aside className="p-3" style={{background:"#ffffff",minWidth:200}}>
-        <div className="rb-sidebar-label"><span className="rb-brand-icon"><i className="bi bi-lightning-charge-fill"/></span><div><strong>Growth workspace</strong><small>Organic distribution</small></div></div>
+        <div className="px-2 pt-2 pb-3"><div className="small text-secondary fw-semibold" style={{letterSpacing:"0.08em"}}>WORKSPACE</div><div className="small text-secondary mt-1">Organic growth</div></div>
         <nav className="d-flex flex-wrap flex-lg-column gap-2" aria-label="Workspace navigation">
-          {[["Overview","grid"],["Campaigns","megaphone"],["Distribution","share"],["Analytics","graph-up"],["Settings","gear"]].map(([name,icon])=><button key={name} type="button" aria-current={tab===name?"page":undefined} className="btn text-start" style={{background:tab===name?"#e8f1eb":"transparent"}} onClick={()=>{if(name==="Distribution"&&!current&&campaigns.length&&!busy){void boostCampaign(campaigns[0]);}else{setTab(name);}}}><i className={"bi bi-"+icon+" me-2"}/>{name==="Distribution"?"Smart Boost":name}</button>)}
+          {[["Overview","grid"],["Campaigns","megaphone"],["Distribution","rocket-takeoff"],["Analytics","graph-up"],["Settings","gear"]].map(([name,icon])=><button key={name} type="button" aria-current={tab===name?"page":undefined} className="btn text-start" style={{background:tab===name?"#e8f1eb":"transparent"}} onClick={()=>{if(name==="Distribution"&&!current&&campaigns.length&&!busy){void boostCampaign(campaigns[0]);}else{setTab(name);}}}><i className={"bi bi-"+icon+" me-2"}/>{name==="Distribution"?"Smart Boost":name}</button>)}
           
         </nav>
       </aside>
