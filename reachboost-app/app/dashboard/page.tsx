@@ -45,13 +45,15 @@ export default function Dashboard() {
   const [busy, setBusy] = useState(false);
   const [publishToken, setPublishToken] = useState("");
   const [consent, setConsent] = useState(false);
+  const [accountId, setAccountId] = useState("");
+  const [commentary, setCommentary] = useState("");
   async function publish(campaign: Campaign) {
     setBusy(true); setError(""); setNotice("");
     try {
-      const r = await fetch("/api/distribution", {method:"POST", headers:{"Content-Type":"application/json",Authorization:"Bearer "+publishToken}, body:JSON.stringify({platform:campaign.platform,url:campaign.url,topic:campaign.topic,consent})});
-      const data = await r.json(); if(!r.ok) throw Error(data.error || "Publication failed");
-      setNotice("Published to ReachBoost discovery portal."); setConsent(false); setPublishToken("");
-    } catch(e) {setError(e instanceof Error ? e.message : "Publication failed");} finally {setBusy(false);}
+      const r = await fetch("/api/boost", {method:"POST", headers:{"Content-Type":"application/json",Authorization:"Bearer "+publishToken}, body:JSON.stringify({platform:campaign.platform,url:campaign.url,topic:campaign.topic,audience:campaign.audience,consent,promotion:{approved:consent,accountId,title:campaign.topic.slice(0,200),commentary}})});
+      const data = await r.json(); if(!r.ok) throw Error(data.error || "Promotion failed");
+      setNotice("Promotion status: "+data.promotion.status+" · Action "+data.promotion.id); setConsent(false); setPublishToken("");
+    } catch(e) {setError(e instanceof Error ? e.message : "Promotion failed");} finally {setBusy(false);}
   }
 
   useEffect(() => {
@@ -102,6 +104,7 @@ export default function Dashboard() {
 
   async function boostCampaign(campaign: Campaign) {
     setSelected(campaign.id);
+    setCommentary(campaign.topic+"\n\nWhat is your experience with this topic?");
     setTab("Distribution");
     setDistributionView("Audience");
     setConsent(false);
@@ -136,6 +139,7 @@ export default function Dashboard() {
       setCampaigns(previous => [campaign, ...previous]);
       setConsent(false);
       setSelected(campaign.id);
+      setCommentary(topic+"\n\nWhat is your experience with this topic?");
       setTab("Distribution");
       setDistributionView("Audience");
       setContent(topic);
@@ -221,7 +225,7 @@ export default function Dashboard() {
       {tab==="Distribution" && current && <div className="rb-boost-tabs d-flex flex-wrap gap-2 mb-2" aria-label="Boost sections">{["Audience","Promotion","Video stats"].filter(v=>v!=="Video stats"||current.latest).map((v,i)=><button key={v} className={"btn "+(distributionView===v?"btn-primary":"btn-outline-secondary")} aria-pressed={distributionView===v} onClick={()=>setDistributionView(v)}>{i+1}. {v==="Video stats"?"Measure":v}</button>)}</div>}
       {tab==="Distribution" && current && distributionView==="Promotion" && <div id="distribution-engine" className="card border-0 shadow-sm mb-4"><div className="card-body p-4">
         <h4>Smart Distribution Engine</h4>
-        <div className="border rounded p-3 mb-3"><h5>Publish to ReachBoost discovery</h5><p>Make this post discoverable by visitors to the portal.</p><label className="d-block mb-2"><input type="checkbox" className="form-check-input me-2" checked={consent} onChange={e=>setConsent(e.target.checked)}/>I have permission to share this content publicly.</label><input type="password" autoComplete="off" aria-label="Admin token" placeholder="Admin token" className="form-control mb-2" value={publishToken} onChange={e=>setPublishToken(e.target.value)}/><button className="btn btn-primary me-2" disabled={busy || !consent || !publishToken} onClick={()=>void publish(current)}>Publish to discovery</button><a href="/discover" className="btn btn-outline-primary">Explore content</a></div>
+        <div className="border rounded p-3 mb-3"><h5>Start automatic LinkedIn promotion</h5><p>Approve this exact message for one public LinkedIn post. The background worker will execute it.</p><label className="form-label">Connected LinkedIn account ID<input className="form-control" value={accountId} onChange={e=>{setAccountId(e.target.value);setConsent(false);}} /></label><label className="form-label d-block">Post commentary<textarea className="form-control" rows={4} maxLength={3000} value={commentary} onChange={e=>{setCommentary(e.target.value);setConsent(false);}} /></label><p className="small text-break">Link: {current.url}</p><label className="d-block mb-2"><input type="checkbox" className="form-check-input me-2" checked={consent} onChange={e=>setConsent(e.target.checked)}/>I authorize this exact public LinkedIn promotion and have permission to share this content.</label><input type="password" autoComplete="off" aria-label="Admin token" placeholder="Admin token" className="form-control mb-2" value={publishToken} onChange={e=>setPublishToken(e.target.value)}/><button className="btn btn-primary me-2" disabled={busy || !consent || !publishToken || !accountId.trim() || !commentary.trim()} onClick={()=>void publish(current)}>Start Smart Boost</button><a href="/discover" className="btn btn-outline-primary">Explore content</a></div>
         <p className="text-muted">Find real audiences for your {current.platform} content. Search links are opportunities to investigate, not verified placements.</p>
         <div className="row g-3">
           {[
