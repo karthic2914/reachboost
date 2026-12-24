@@ -94,17 +94,28 @@ export async function POST(request: Request) {
     }
 
     url.hash = "";
+    const youtubeId = (value: URL) => {
+      const parts = value.pathname.split("/");
+      return value.hostname === "youtu.be" ? parts[1] : value.pathname === "/watch" ? value.searchParams.get("v") : ["shorts","live","embed"].includes(parts[1]) ? parts[2] : null;
+    };
+    const id = platform === "YouTube" ? youtubeId(url) : null;
+    if (platform === "YouTube") {
+      if (!id || !/^[A-Za-z0-9_-]{11}$/.test(id)) return NextResponse.json({error:"Invalid YouTube video URL"},{status:400});
+      url = new URL("https://www.youtube.com/watch?v=" + id);
+    }
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[url.href]);
       const existing = await client.query("SELECT * FROM campaigns WHERE platform=$1 AND post_url=$2 ORDER BY id LIMIT 1",[platform,url.href]);
-      const result = existing.rows[0] ?? (await client.query(
+      const legacy = id && !existing.rows[0] ? (await client.query("SELECT * FROM campaigns WHERE platform='YouTube' ORDER BY id")).rows.find(row=>{try{return youtubeId(new URL(row.post_url))===id;}catch{return false;}}) : undefined;
+      const duplicate = existing.rows[0] ?? legacy;
+      const result = duplicate ?? (await client.query(
         "INSERT INTO campaigns(platform,post_url,topic,target_audience) VALUES($1,$2,$3,$4) RETURNING *",
         [platform,url.href,topic.trim(),target_audience || null]
       )).rows[0];
       await client.query("COMMIT");
-      return NextResponse.json(result,{status:existing.rowCount ? 200 : 201});
+      return NextResponse.json({...result,already_exists:!!duplicate},{status:duplicate ? 200 : 201});
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;
