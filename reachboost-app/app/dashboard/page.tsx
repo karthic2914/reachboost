@@ -117,7 +117,7 @@ export default function Dashboard() {
   const engagements = tracked.reduce((sum, c) => sum + (c.latest?.likes ?? 0) + (c.latest?.comments ?? 0), 0);
   const manualEngagements = campaigns.reduce((sum,c)=>sum+(c.manual?.reactions??0)+(c.manual?.comments??0),0);
   return (
-    <div className="d-flex flex-column flex-lg-row" style={{minHeight:"80vh",background:"#f4f6fb"}}>
+    <div className="rb-workspace d-flex flex-column flex-lg-row" style={{background:"#f4f6fb"}}>
       <aside className="p-3 text-white" style={{background:"#111827",minWidth:220}}>
         <div className="small text-uppercase text-white-50 mb-3">Workspace</div>
         <nav className="d-flex flex-wrap flex-lg-column gap-2" aria-label="Workspace navigation">
@@ -125,20 +125,20 @@ export default function Dashboard() {
           <a href="/discover" className="btn text-start text-white"><i className="bi bi-compass me-2"/>Discover</a>
         </nav>
       </aside>
-      <div className="flex-grow-1 p-3 p-lg-4" style={{minWidth:0}}>
-      <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">
+      <div className="rb-main flex-grow-1 p-3" style={{minWidth:0}}>
+      <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3">
         <div><div className="small text-secondary">WORKSPACE / {tab.toUpperCase()}</div><h1 className="fw-bold mt-1">{tab==="Overview"?"Performance overview":tab}</h1><p className="text-secondary mb-0">Track, distribute and grow your content.</p></div>
         <button className="btn text-white" style={{background:"#4f46e5"}} onClick={()=>setTab("Campaigns")}><i className="bi bi-plus-lg me-2"/>New campaign</button>
       </div>
       {error && <div role="alert" className="alert alert-warning">{error}</div>}
       {notice && <div role="status" className="alert alert-info">{notice}</div>}
       {(tab==="Overview"||tab==="Analytics") && <>
-      <div className="row g-3 mb-4">
-        {[["Campaigns",campaigns.length,"megaphone"],["YouTube views",tracked.length?views:"—","eye"],["Engagements",tracked.length||campaigns.some(c=>c.manual)?engagements+manualEngagements:"—","heart"],["Distribution clicks","—","cursor"]].map(([label,value,icon])=><div className="col-6 col-xl-3" key={label}><div className="card border-0 shadow-sm h-100"><div className="card-body"><div className="d-flex justify-content-between text-secondary small">{label}<i className={"bi bi-"+icon} style={{color:"#4f46e5"}}/></div><h2 className="fw-bold mt-3">{value}</h2></div></div></div>)}
+      <div className="row g-3 mb-3">
+        {[["Campaigns",campaigns.length,"megaphone"],["YouTube views",tracked.length?views:"—","eye"],["Engagements",tracked.length||campaigns.some(c=>c.manual)?engagements+manualEngagements:"—","heart"],["Distribution clicks","—","cursor"]].map(([label,value,icon])=><div className="col-6 col-xl-3" key={label}><div className="card border-0 shadow-sm h-100"><div className="card-body"><div className="d-flex justify-content-between text-secondary small">{label}<i className={"bi bi-"+icon} style={{color:"#4f46e5"}}/></div><h2 className="fw-bold mt-2 mb-0">{value}</h2></div></div></div>)}
       </div>
-      <div className="row g-3 mb-4">
-        <div className="col-xl-8"><div className="card border-0 shadow-sm h-100"><div className="card-body p-4"><h5 className="fw-bold">Reach over time</h5><p className="small text-secondary">YouTube baseline and latest measurement</p>{tracked.some(c=>c.baseline?.views!=null&&c.latest?.views!=null&&c.baseline.checkedAt!==c.latest.checkedAt)?tracked.filter(c=>c.baseline?.views!=null&&c.latest?.views!=null&&c.baseline.checkedAt!==c.latest.checkedAt).map(c=><div key={c.id} className="mb-3"><div className="small fw-semibold">{c.topic}</div>{[["Baseline",c.baseline?.views],["Latest",c.latest?.views]].map(([label,v])=><div key={label} className="mt-2"><div className="small">{label}: {v}</div><div className="progress" style={{height:8}}><div className="progress-bar" style={{background:"#4f46e5",width:(100*Number(v)/Math.max(1,c.baseline?.views??0,c.latest?.views??0))+"%"}}/></div></div>)}</div>):<div className="text-center text-secondary py-5"><i className="bi bi-bar-chart fs-1"/><p className="mt-2 mb-0">Refresh statistics to collect another measurement.</p><small>No historical trend available yet.</small></div>}</div></div></div>
-        <div className="col-xl-4"><div className="card border-0 shadow-sm h-100"><div className="card-body p-4"><h5 className="fw-bold mb-4">Platform performance</h5>{platforms.map(p=><div className="d-flex align-items-center gap-2 border-bottom py-3" key={p}><i className={"bi bi-"+p.toLowerCase()+" fs-4"} style={{color:p==="YouTube"?"#dc2626":"#0866ff"}}/><span>{p}</span><span className="ms-auto small text-secondary">{p==="YouTube"?(tracked.length?views+" views":"No data"):"Manual tracking"}</span></div>)}</div></div></div>
+      <div className="row g-3 mb-3">
+        <div className="col-xl-8"><div className="card border-0 shadow-sm h-100"><div className="card-body p-3"><h5 className="fw-bold">Reach over time</h5><p className="small text-secondary">YouTube baseline and latest measurement</p>{tracked.some(c=>c.baseline?.views!=null&&c.latest?.views!=null&&c.baseline.checkedAt!==c.latest.checkedAt)?tracked.filter(c=>c.baseline?.views!=null&&c.latest?.views!=null&&c.baseline.checkedAt!==c.latest.checkedAt).map(c=><div key={c.id} className="mb-3"><div className="small fw-semibold">{c.topic}</div>{[["Baseline",c.baseline?.views],["Latest",c.latest?.views]].map(([label,v])=><div key={label} className="mt-2"><div className="small">{label}: {v}</div><div className="progress" style={{height:8}}><div className="progress-bar" style={{background:"#4f46e5",width:(100*Number(v)/Math.max(1,c.baseline?.views??0,c.latest?.views??0))+"%"}}/></div></div>)}</div>):<div className="text-center text-secondary py-3"><i className="bi bi-bar-chart fs-1"/><p className="mt-2 mb-0">Refresh statistics to collect another measurement.</p><small>No historical trend available yet.</small></div>}</div></div></div>
+        <div className="col-xl-4"><div className="card border-0 shadow-sm h-100"><div className="card-body p-3"><h5 className="fw-bold mb-2">Platform performance</h5>{platforms.map(p=><div className="d-flex align-items-center gap-2 border-bottom py-2" key={p}><i className={"bi bi-"+p.toLowerCase()+" fs-4"} style={{color:p==="YouTube"?"#dc2626":"#0866ff"}}/><span>{p}</span><span className="ms-auto small text-secondary">{p==="YouTube"?(tracked.length?views+" views":"No data"):"Manual tracking"}</span></div>)}</div></div></div>
       </div></>}
       {tab==="Settings" && <div className="card border-0 shadow-sm"><div className="card-body p-4"><h5>Platform connections</h5><p>YouTube: API key configured on the server separately.</p><p>LinkedIn: analytics authorization pending.</p><p>Facebook: analytics integration pending.</p><p className="text-secondary small">Manage server credentials privately in environment variables.</p></div></div>}
       {tab==="Distribution" && <div className="card border-0 shadow-sm mb-3"><div className="card-body"><label htmlFor="distribution-campaign" className="form-label">Choose a campaign</label><select id="distribution-campaign" className="form-select" value={selected} onChange={e=>{setSelected(e.target.value);setConsent(false);setResults([]);setPublishToken("");}}><option value="">Select campaign</option>{campaigns.map(c=><option key={c.id} value={c.id}>{c.topic} · {c.platform}</option>)}</select></div></div>}
@@ -210,8 +210,8 @@ export default function Dashboard() {
         <button className="btn btn-outline-primary mb-3" disabled={busy} onClick={async () => { setBusy(true); setError(""); setResults([]); try { await discover(current.topic); } catch { setError("Discovery unavailable."); } finally { setBusy(false); } }}>Refresh discussions</button>
         {results.map(r => <div className="border-top py-3" key={r.id}><a href={r.url} target="_blank" rel="noreferrer">{r.title}</a><div className="small text-muted">{r.points} points · {r.comments} comments · {r.date.slice(0, 10)}</div></div>)}
       </div></div>}
-      {(tab==="Overview"||tab==="Campaigns"||tab==="Analytics") && <div className="card border-0 shadow-sm"><div className="card-body p-4">
-        <h4 className="fw-bold">Recent Campaigns</h4>
+      {(tab==="Overview"||tab==="Campaigns"||tab==="Analytics") && <div className="rb-recent card border-0 shadow-sm"><div className="card-body p-3">
+        <h5 className="fw-bold">Recent Campaigns</h5>
         {!campaigns.length && <p className="text-muted text-center py-4">No campaigns yet.</p>}
         {campaigns.map(c => <div key={c.id} className="border-top py-3">
           <h5>{c.topic} <span className="badge text-bg-secondary">{c.platform}</span></h5>
@@ -223,6 +223,7 @@ export default function Dashboard() {
         </div>)}
       </div></div>}
       </div>
+      <style jsx global>{`@media (min-width: 992px) and (min-height: 650px) { body:has(.rb-workspace) { height: 100dvh; overflow: hidden; } body:has(.rb-workspace) > main { min-height: 0; flex: 1 1 0; overflow: hidden; } .rb-workspace { height: 100%; min-height: 0; overflow: hidden; } .rb-main { height: 100%; overflow: auto; min-height: 0; display: flex; flex-direction: column; } .rb-main > :not(.rb-recent) { flex-shrink: 0; } .rb-recent { min-height: 110px; flex: 1 1 0; overflow: auto; } .rb-workspace > aside { overflow-y: auto; } }`}</style>
     </div>
   );
 }
