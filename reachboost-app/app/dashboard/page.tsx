@@ -322,8 +322,8 @@ export default function Dashboard() {
         .rb-workspace nav .btn:hover {background:#edf2ed!important;}
         .rb-workspace nav .btn[aria-current=page] {background:#e8f1eb!important;color:#14543f!important;font-weight:650;}
         .rb-main h1 {font-size:1.85rem;letter-spacing:-.045em;}
-        .rb-main h5 {font-size:1rem;font-weight:650;letter-spacing:-.015em;}
-        .rb-main .btn {border-radius:8px;font-size:.85rem;}
+        .rb-main h5 {font-size:1.125rem;font-weight:650;letter-spacing:-.015em;}
+        .rb-main .btn {border-radius:8px;font-size:.9rem;}
         .rb-main .btn-primary {background:#176b54;border-color:#176b54;}
         .rb-main .form-control,.rb-main .form-select {border-color:#dcded6;border-radius:8px;font-size:.9rem;}
         .rb-main .card {border:1px solid #e4e5de!important;box-shadow:0 2px 8px #17243b08!important;}
@@ -380,7 +380,7 @@ export default function Dashboard() {
         .rb-main .alert {padding:.5rem .75rem;margin-bottom:.5rem;}
         .rb-launch-head {background:#153f35;color:#fff;padding:20px;border-radius:12px;}
         .rb-launch-head small {color:#c5ded3!important;}
-        .rb-campaign-list {min-width:0;overflow:auto;align-self:start;}
+        .rb-campaign-list {min-width:0;overflow:auto;align-self:stretch;flex:0 1 auto;min-height:0;}
         .rb-campaign-tile {background:white;border:1px solid #e0e7e1;border-radius:14px;padding:18px;margin-bottom:12px;box-shadow:0 3px 12px #153f3509;}
         .rb-tile-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#f5f7f4;border-radius:10px;padding:12px;gap:8px;}
         .rb-tile-metrics small {display:block;color:#68766e;font-size:.75rem;}
@@ -413,13 +413,13 @@ export default function Dashboard() {
         .rb-flow-step:not(:last-child)::after {content:"→";position:absolute;right:-10px;top:18px;color:#9baaa1;}
         .rb-main .rb-workflow {flex-shrink:0;}
         .rb-main .rb-workflow .card-body {padding:10px 12px!important;}
-        .rb-workflow-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.78rem;margin-bottom:5px;}
+        .rb-workflow-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.9rem;margin-bottom:6px;}
         .rb-workflow .rb-flow {padding:0;gap:12px;text-align:left;}
         .rb-workflow .rb-flow-step {flex-direction:row;justify-content:flex-start;gap:8px;padding:7px 8px;min-height:44px;text-align:left;}
         .rb-workflow .rb-flow-icon {width:28px;height:28px;flex-shrink:0;font-size:.9rem;}
         .rb-flow-label {display:flex;flex-direction:column;min-width:0;line-height:1.2;}
-        .rb-flow-label strong {font-size:.76rem;font-weight:600;}
-        .rb-flow-label small {font-size:.65rem;min-height:0;margin-top:2px;}
+        .rb-flow-label strong {font-size:.875rem;font-weight:600;}
+        .rb-flow-label small {font-size:.75rem;min-height:0;margin-top:2px;}
         .rb-workflow .rb-flow-step:not(:last-child)::after {right:-11px;top:50%;transform:translateY(-50%);}
         .rb-workflow .rb-flow-step:not(:disabled):hover {background:#eef3ee;}
         .rb-workflow .rb-flow-step.active:hover {background:#e0eee5;}
@@ -457,9 +457,9 @@ export default function Dashboard() {
           .rb-main .card-body {padding:12px!important;}
           .rb-recent,.rb-discussions {min-height:100px;flex:0 1 auto;overflow:auto;}
           .rb-main .table td {padding-top:.35rem;padding-bottom:.35rem;}
-          .rb-campaigns {display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);gap:20px;align-content:start;align-items:start;}
+          .rb-campaigns {display:flex;flex-direction:column;justify-content:flex-start;gap:12px;align-items:stretch;}
           .rb-campaigns> :not(.rb-create):not(.rb-recent):not(.rb-campaign-list) {grid-column:1/-1;margin-bottom:0!important;}
-          .rb-campaigns>.rb-create,.rb-campaigns>.rb-recent {min-height:0;overflow:auto;}
+          .rb-campaigns>.rb-create,.rb-campaigns>.rb-recent {min-height:0;flex-shrink:0;overflow:visible;}
           .rb-campaigns .rb-create .d-flex {gap:.4rem!important;}
         }
         @media (max-width:1199px) and (min-width:992px) {.rb-campaigns {grid-template-columns:minmax(260px,1fr) minmax(0,1fr);}}
