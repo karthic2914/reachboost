@@ -44,6 +44,22 @@ export default function Dashboard() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [publishToken, setPublishToken] = useState("");
+  const [storageToken, setStorageToken] = useState("");
+  async function syncCampaigns() {
+    setBusy(true); setError("");
+    try {
+      const headers = {"Content-Type":"application/json",Authorization:"Bearer "+storageToken};
+      for (const c of campaigns) {
+        const response = await fetch("/api/campaigns",{method:"POST",headers,body:JSON.stringify({platform:c.platform,post_url:c.url,topic:c.topic,target_audience:c.audience})});
+        if (!response.ok) throw Error("Campaign synchronization failed");
+      }
+      const response = await fetch("/api/campaigns",{headers,cache:"no-store"});
+      if (!response.ok) throw Error("Campaign retrieval failed");
+      const rows: {id:string;platform:Platform;post_url:string;topic:string;target_audience:string|null;created_at:string}[] = await response.json();
+      setCampaigns(previous=>rows.map(row=>({...previous.find(c=>c.platform===row.platform && c.url===row.post_url),id:String(row.id),platform:row.platform,url:row.post_url,topic:row.topic,audience:row.target_audience||"",createdAt:row.created_at})));
+      setSelected(""); setNotice("Campaigns synchronized with PostgreSQL.");
+    } catch(e) {setError(e instanceof Error?e.message:"Synchronization failed");} finally {setBusy(false);}
+  }
   const [consent, setConsent] = useState(false);
   const [accountId, setAccountId] = useState("");
   const [commentary, setCommentary] = useState("");
@@ -135,8 +151,11 @@ export default function Dashboard() {
       let stats: Stats | undefined;
       if (detected === "YouTube") { try { stats = await fetchStats(url); } catch (e) { if (!content.trim()) throw e; setError("Video statistics unavailable; continuing with promotion planning."); } }
       const topic = content.trim() || stats?.tags?.slice(0, 2).join(" ").slice(0, 200) || stats?.title.slice(0, 200) || "";
-      const campaign: Campaign = { id: crypto.randomUUID(), platform: detected, url: url.trim(), topic, audience: audience.trim(), createdAt: new Date().toISOString(), baseline: stats, latest: stats };
-      setCampaigns(previous => [campaign, ...previous]);
+      const response = await fetch("/api/campaigns",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+storageToken},body:JSON.stringify({platform:detected,post_url:url.trim(),topic,target_audience:audience.trim()})});
+      const saved = await response.json();
+      if (!response.ok) throw Error(saved.error || "Campaign storage failed");
+      const campaign: Campaign = { id: String(saved.id), platform: detected, url: saved.post_url, topic:saved.topic, audience:saved.target_audience||"", createdAt:saved.created_at, baseline: stats, latest: stats };
+      setCampaigns(previous => [campaign, ...previous.filter(c=>c.id!==campaign.id && !(c.platform===campaign.platform && c.url===campaign.url))]);
       setConsent(false);
       setSelected(campaign.id);
       setCommentary(topic+"\n\nWhat is your experience with this topic?");
@@ -207,6 +226,7 @@ export default function Dashboard() {
         <h5 className="fw-bold">Create a campaign</h5>
         <p className="text-muted">Find relevant discussions for an existing post. Nothing is posted automatically.</p>
         <form onSubmit={e => { e.preventDefault(); void launch(); }}>
+          <label className="form-label d-block">Workspace admin token<input type="password" autoComplete="off" className="form-control" value={storageToken} onChange={e=>setStorageToken(e.target.value)} required /></label><button type="button" className="btn btn-sm btn-outline-secondary mb-3" disabled={busy||!storageToken} onClick={()=>void syncCampaigns()}>Sync saved campaigns</button>
           <label className="form-label">Select Platform</label>
           <div className="d-flex gap-3 flex-wrap mb-3">
             {platforms.map(p => <button key={p} type="button" aria-pressed={platform === p} className={"btn btn-" + p.toLowerCase() + (platform === p ? " active" : "")} onClick={() => setPlatform(p)}><i className={"bi bi-" + p.toLowerCase() + " me-2"} />{p}</button>)}
