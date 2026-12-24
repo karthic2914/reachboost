@@ -1,7 +1,16 @@
 import { NextResponse } from "next/server";
+import { timingSafeEqual } from "node:crypto";
 import { pool } from "../../lib/db";
 
-export async function GET() {
+function authorized(request: Request) {
+  const token = process.env.REACHBOOST_ADMIN_TOKEN;
+  const actual = Buffer.from(request.headers.get("authorization") || "");
+  const expected = Buffer.from("Bearer " + token);
+  return !!token && actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+export async function GET(request: Request) {
+  if (!authorized(request)) return NextResponse.json({error:"Authorization required"},{status:401});
   try {
     const result = await pool.query(
       "SELECT * FROM campaigns ORDER BY created_at DESC"
@@ -17,6 +26,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  if (!authorized(request)) return NextResponse.json({error:"Authorization required"},{status:401});
   try {
     const { platform, post_url, topic, target_audience } =
       await request.json();
@@ -66,7 +76,7 @@ export async function POST(request: Request) {
       url.protocol !== "https:" ||
       !validDomain ||
       url.username ||
-      url.password
+      url.password || url.port
     ) {
       return NextResponse.json(
         { error: "Invalid platform URL" },
@@ -74,17 +84,22 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await pool.query(
-      `INSERT INTO campaigns
-       (platform, post_url, topic, target_audience)
-       VALUES ($1, $2, $3, $4)
-       RETURNING *`,
-      [platform, url.href, topic.trim(), target_audience || null]
-    );
-
-    return NextResponse.json(result.rows[0], {
-      status: 201
-    });
+    url.hash = "";
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[url.href]);
+      const existing = await client.query("SELECT * FROM campaigns WHERE platform=$1 AND post_url=$2 ORDER BY id LIMIT 1",[platform,url.href]);
+      const result = existing.rows[0] ?? (await client.query(
+        "INSERT INTO campaigns(platform,post_url,topic,target_audience) VALUES($1,$2,$3,$4) RETURNING *",
+        [platform,url.href,topic.trim(),target_audience || null]
+      )).rows[0];
+      await client.query("COMMIT");
+      return NextResponse.json(result,{status:existing.rowCount ? 200 : 201});
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally { client.release(); }
   } catch {
     return NextResponse.json(
       { error: "Unable to save campaign" },
