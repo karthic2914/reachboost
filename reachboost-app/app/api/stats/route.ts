@@ -14,7 +14,17 @@ export async function GET(request: Request) {
     const item = data.items?.[0];
     if (!item) return NextResponse.json({ error: "Video not found or unavailable." }, { status: 404 });
     const count = (value: unknown) => typeof value === "string" && /^\d+$/.test(value) ? Number(value) : null;
-    return NextResponse.json({ title: item.snippet.title, views: count(item.statistics.viewCount), likes: count(item.statistics.likeCount), comments: count(item.statistics.commentCount), checkedAt: new Date().toISOString() });
+    const channelEndpoint = new URL("https://www.googleapis.com/youtube/v3/channels");
+    channelEndpoint.search = new URLSearchParams({ part: "statistics", id: item.snippet.channelId, key }).toString();
+    let subscribers: number | null = null;
+    try {
+      const channelResponse = await fetch(channelEndpoint, { cache: "no-store", signal: AbortSignal.timeout(5000) });
+      if (channelResponse.ok) {
+        const channel = (await channelResponse.json()).items?.[0]?.statistics;
+        if (channel && !channel.hiddenSubscriberCount) subscribers = count(channel.subscriberCount);
+      }
+    } catch { /* Video statistics remain available. */ }
+    return NextResponse.json({ title: item.snippet.title, channel: item.snippet.channelTitle, thumbnail: item.snippet.thumbnails?.medium?.url ?? null, tags: item.snippet.tags ?? [], subscribers, views: count(item.statistics.viewCount), likes: count(item.statistics.likeCount), comments: count(item.statistics.commentCount), checkedAt: new Date().toISOString() });
   } catch {
     return NextResponse.json({ error: "Unable to retrieve YouTube statistics." }, { status: 502 });
   }
