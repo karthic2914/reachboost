@@ -55,8 +55,16 @@ async function tick() {
           }
           searchVisibility={checkedAt:new Date().toISOString(),source:"YouTube Data API search.list",scope:"Non-personalized relevance sample; null rank means not found or unavailable, see status",samples};
         }
+        const sampled = searchVisibility?.samples?.filter(x=>x.status==="sampled") || [];
+        const recommendations = [];
+        if (!snippet.description?.trim()) recommendations.push({type:"description",reason:"Video description is empty",action:"Add an accurate summary of the video and its intended audience."});
+        if (!keywords.length) recommendations.push({type:"keywords",reason:"No video tags returned",action:"Review relevant topic phrases before adding accurate metadata."});
+        for (const sample of sampled) {
+          if(sample.rank===null) recommendations.push({type:"search_review",query:sample.query,reason:"Video not found in sampled results",action:"Review whether the video genuinely answers this query and whether its title and description communicate that clearly."});
+        }
+        const strategy = {generatedAt:new Date().toISOString(),recommendations,distribution:{channel:"LinkedIn",mode:"exact_post_approval_required"},automaticMetadataEdits:false,automaticCommunityPosting:false};
         await client.query("UPDATE campaigns SET content_title=$2,content_description=$3,content_type='video',keywords=$4,analyzed_at=NOW() WHERE id=$1",[job.campaign_id,snippet.title||job.topic,snippet.description||"",keywords]);
-        await client.query(`INSERT INTO content_intelligence(campaign_id,metadata,audience,analysis_status) VALUES($1,$2::jsonb,$3::jsonb,'metadata_ready') ON CONFLICT(campaign_id) DO UPDATE SET metadata=EXCLUDED.metadata,audience=EXCLUDED.audience,analysis_status=EXCLUDED.analysis_status,updated_at=NOW()`,[job.campaign_id,JSON.stringify({title:snippet.title,channel:snippet.channelTitle,keywords,searchVisibility,source:"YouTube Data API"}),JSON.stringify({declaredAudience:job.target_audience||null,topic:job.topic,verifiedAudience:false})]);
+        await client.query(`INSERT INTO content_intelligence(campaign_id,metadata,audience,analysis_status) VALUES($1,$2::jsonb,$3::jsonb,'metadata_ready') ON CONFLICT(campaign_id) DO UPDATE SET metadata=EXCLUDED.metadata,audience=EXCLUDED.audience,analysis_status=EXCLUDED.analysis_status,updated_at=NOW()`,[job.campaign_id,JSON.stringify({title:snippet.title,channel:snippet.channelTitle,keywords,searchVisibility,strategy,source:"YouTube Data API"}),JSON.stringify({declaredAudience:job.target_audience||null,topic:job.topic,verifiedAudience:false})]);
       } catch { error = "YouTube measurement unavailable; will retry."; }
     }
     try {
