@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 type Platform = "LinkedIn" | "Facebook" | "YouTube";
 type Stats = { title: string; channel?: string; thumbnail?: string | null; tags?: string[]; subscribers?: number | null; views: number | null; likes: number | null; comments: number | null; checkedAt: string };
 type Discussion = { id: string; title: string; url: string; points: number; comments: number; date: string };
-type Campaign = { id: string; platform: Platform; url: string; topic: string; audience: string; createdAt: string; baseline?: Stats; latest?: Stats };
+type Campaign = { id: string; platform: Platform; url: string; topic: string; audience: string; createdAt: string; baseline?: Stats; latest?: Stats; completed?: string[]; manual?: { reach: number; reactions: number; comments: number; checkedAt: string } };
 const platforms: Platform[] = ["LinkedIn", "Facebook", "YouTube"];
 
 function detect(value: string): Platform | "" {
@@ -66,7 +66,8 @@ export default function Dashboard() {
     if (detected === "YouTube" && !/^[A-Za-z0-9_-]{11}$/.test(videoId(url))) { setError("Enter a YouTube video URL."); return; }
     setBusy(true);
     try {
-      const stats = detected === "YouTube" ? await fetchStats(url) : undefined;
+      let stats: Stats | undefined;
+      if (detected === "YouTube") { try { stats = await fetchStats(url); } catch (e) { if (!content.trim()) throw e; setError("Video statistics unavailable; continuing with promotion planning."); } }
       const topic = content.trim() || stats?.tags?.slice(0, 2).join(" ").slice(0, 200) || stats?.title.slice(0, 200) || "";
       const campaign: Campaign = { id: crypto.randomUUID(), platform: detected, url: url.trim(), topic, audience: audience.trim(), createdAt: new Date().toISOString(), baseline: stats, latest: stats };
       setCampaigns(previous => [campaign, ...previous]);
@@ -94,6 +95,9 @@ export default function Dashboard() {
     finally { setBusy(false); }
   }
 
+  function toggleAction(id: string, action: string) {
+    setCampaigns(previous => previous.map(c => c.id === id ? { ...c, completed: c.completed?.includes(action) ? c.completed.filter(a => a !== action) : [...(c.completed || []), action] } : c));
+  }
   const current = campaigns.find(c => c.id === selected);
   const tracked = campaigns.filter(c => c.latest);
   const views = tracked.reduce((sum, c) => sum + (c.latest?.views ?? 0), 0);
@@ -126,6 +130,35 @@ export default function Dashboard() {
         {error && <div role="alert" className="alert alert-warning mt-3">{error}</div>}
         {notice && <div role="status" className="alert alert-info mt-3">{notice}</div>}
       </div></div>
+      {current && <div className="card border-0 shadow-sm mb-4"><div className="card-body p-4">
+        <h4>Smart Distribution Engine</h4>
+        <p className="text-muted">Find real audiences for your {current.platform} content. Search links are opportunities to investigate, not verified placements.</p>
+        <div className="row g-3">
+          {[
+            ["Reddit communities", "https://www.reddit.com/search/?q=", "Find topic discussions and check self-promotion rules."],
+            ["LinkedIn discussions", "https://www.linkedin.com/search/results/content/?keywords=", "Find professional conversations and contribute relevant insights."],
+            ["Facebook groups", "https://www.facebook.com/search/groups/?q=", "Find relevant groups that permit sharing."],
+            ["YouTube related content", "https://www.youtube.com/results?search_query=", "Research related videos and audience questions."],
+            ["DEV Community", "https://dev.to/search?q=", "Find developer articles and potential tutorial topics."],
+            ["Google community search", "https://www.google.com/search?q=", "Find independent forums and communities."]
+          ].map(([name, base, description]) => <div className="col-md-6" key={name}><div className="border rounded p-3 h-100"><h5>{name}</h5><p className="small">{description}</p><a className="btn btn-outline-primary btn-sm" href={base + encodeURIComponent(current.topic + (current.audience ? " " + current.audience : ""))} target="_blank" rel="noreferrer">Find opportunities</a></div></div>)}
+        </div>
+        <h5 className="mt-4">Cross-platform sharing</h5>
+        <p className="small text-muted">Open a share dialog, review the content and publish yourself only where appropriate.</p>
+        <div className="d-flex flex-wrap gap-2">
+          <a className="btn btn-outline-primary" target="_blank" rel="noreferrer" href={"https://www.linkedin.com/sharing/share-offsite/?url=" + encodeURIComponent(current.url)}>Share on LinkedIn</a>
+          <a className="btn btn-outline-primary" target="_blank" rel="noreferrer" href={"https://www.facebook.com/sharer/sharer.php?u=" + encodeURIComponent(current.url)}>Share on Facebook</a>
+          <button className="btn btn-outline-secondary" onClick={async () => { try { await navigator.clipboard.writeText(current.url); setNotice("Link copied."); } catch { setError("Clipboard unavailable."); } }}>Copy original link</button>
+        </div>
+        <h5 className="mt-4">Promotion checklist</h5>
+        {["Identify a relevant community", "Review community rules", "Prepare a useful original contribution", "Share where permitted", "Respond to genuine comments", "Measure results after 48 hours"].map(action => <label className="d-block mb-2" key={action}><input className="form-check-input me-2" type="checkbox" checked={current.completed?.includes(action) || false} onChange={() => toggleAction(current.id, action)} />{action}</label>)}
+        <p className="small text-muted">{current.completed?.length || 0} of 6 actions completed. No engagement is generated automatically.</p>
+        {current.platform !== "YouTube" && <form className="border-top pt-3" key={current.id} onSubmit={e => { e.preventDefault(); const data = new FormData(e.currentTarget); const manual = { reach: Number(data.get("reach")), reactions: Number(data.get("reactions")), comments: Number(data.get("comments")), checkedAt: new Date().toISOString() }; setCampaigns(previous => previous.map(c => c.id === current.id ? { ...c, manual } : c)); }}>
+          <h5>Manual performance tracking</h5><p className="small text-muted">Enter numbers from your platform analytics until API access is available.</p>
+          <div className="row g-2">{[["reach","Reach or impressions"],["reactions","Reactions"],["comments","Comments"]].map(([name,label]) => <div className="col-md-4" key={name}><label className="form-label" htmlFor={"manual-"+name}>{label}</label><input id={"manual-"+name} name={name} type="number" min="0" step="1" required className="form-control" defaultValue={current.manual?.[name as "reach" | "reactions" | "comments"]} /></div>)}</div>
+          <button className="btn btn-outline-primary mt-2">Save measurement</button>{current.manual && <p className="small mt-2">Last saved: {new Date(current.manual.checkedAt).toLocaleString()} · {current.manual.reach} reach/impressions · {current.manual.reactions} reactions · {current.manual.comments} comments</p>}
+        </form>}
+      </div></div>}
       {current?.latest && <div className="card border-0 shadow-sm mb-4"><div className="card-body p-4">
         <h4>YouTube Video Intelligence</h4>
         <h5>{current.latest.title}</h5>
@@ -155,7 +188,7 @@ export default function Dashboard() {
           <p className="small text-muted">{c.audience || "Audience unspecified"}</p>
           {c.latest && <p>Views: {c.latest.views ?? "Unavailable"} · Likes: {c.latest.likes ?? "Unavailable"} · Comments: {c.latest.comments ?? "Unavailable"}<br />View change since first measurement: {c.latest.views != null && c.baseline?.views != null ? c.latest.views - c.baseline.views : "Unavailable"}<br /><small>Last checked: {new Date(c.latest.checkedAt).toLocaleString()}</small></p>}
           {c.platform === "YouTube" ? <button disabled={busy} className="btn btn-outline-primary btn-sm me-2" onClick={() => void refresh(c)}>Refresh real statistics</button> : <p className="small text-muted">Analytics integration pending platform authorization.</p>}
-          <button disabled={busy} className="btn btn-outline-secondary btn-sm" onClick={() => { setSelected(c.id); setResults([]); setNotice(""); }}>View campaign</button>
+          <button disabled={busy} className="btn btn-outline-secondary btn-sm" onClick={() => { setSelected(c.id); setResults([]); setNotice(""); window.scrollTo({ top: 0, behavior: "smooth" }); }}>View campaign</button>
         </div>)}
       </div></div>
     </div>
