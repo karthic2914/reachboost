@@ -51,7 +51,8 @@ export async function GET(request: Request) {
   const id = new URL(request.url).searchParams.get("id") || "";
   if (!/^\d{1,18}$/.test(id)) return NextResponse.json({error:"Invalid job"}, {status:400});
   try {
-    const result = await pool.query(`SELECT j.id,j.state,j.last_error,j.updated_at,j.next_run,p.is_published,
+    const result = await pool.query(`SELECT j.id,j.campaign_id,j.state,j.last_error,j.updated_at,j.next_run,p.is_published,
+      (SELECT COALESCE(json_agg(json_build_object('id',pa.id,'status',pa.status,'external_post_id',pa.external_post_id,'published_at',pa.published_at,'last_error',pa.last_error) ORDER BY pa.id),'[]'::json) FROM promotion_actions pa WHERE pa.campaign_id=j.campaign_id) AS promotions,
       (SELECT count(*) FROM click_events WHERE public_post_id=p.id) AS clicks,
       (SELECT row_to_json(a) FROM analytics a WHERE a.campaign_id=j.campaign_id ORDER BY recorded_at DESC LIMIT 1) AS latest
       FROM boost_jobs j LEFT JOIN public_posts p ON p.campaign_id=j.campaign_id WHERE j.id=$1`,[id]);
