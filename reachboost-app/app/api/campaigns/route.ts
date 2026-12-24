@@ -13,7 +13,11 @@ export async function GET(request: Request) {
   if (!authorized(request)) return NextResponse.json({error:"Authorization required"},{status:401});
   try {
     const result = await pool.query(
-      "SELECT * FROM campaigns ORDER BY created_at DESC"
+       `SELECT c.*, first_read.reading AS baseline_reading, last_read.reading AS latest_reading
+      FROM campaigns c
+      LEFT JOIN LATERAL (SELECT jsonb_build_object('views',a.views,'likes',a.likes,'comments',a.comments,'subscribers',a.subscribers,'checkedAt',a.recorded_at,'source',a.source) AS reading FROM analytics a WHERE a.campaign_id=c.id AND a.source='youtube' AND c.platform='YouTube' ORDER BY a.recorded_at ASC,a.id ASC LIMIT 1) first_read ON true
+      LEFT JOIN LATERAL (SELECT jsonb_build_object('views',a.views,'likes',a.likes,'comments',a.comments,'subscribers',a.subscribers,'checkedAt',a.recorded_at,'source',a.source) AS reading FROM analytics a WHERE a.campaign_id=c.id AND a.source='youtube' AND c.platform='YouTube' ORDER BY a.recorded_at DESC,a.id DESC LIMIT 1) last_read ON true
+      ORDER BY c.created_at DESC`
     );
 
     return NextResponse.json(result.rows);
