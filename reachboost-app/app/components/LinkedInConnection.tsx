@@ -10,7 +10,6 @@ type Account = {
 };
 
 export default function LinkedInConnection() {
-  const [admin, setAdmin] = useState("");
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -29,9 +28,6 @@ export default function LinkedInConnection() {
           : "/api/auth/linkedin/status",
         {
           method: connect ? "POST" : "GET",
-          headers: {
-            Authorization: `Bearer ${admin}`
-          },
           cache: "no-store"
         }
       );
@@ -96,28 +92,12 @@ export default function LinkedInConnection() {
           </div>
         ))}
 
-        <label className="form-label small">
-          ReachBoost admin token
-        </label>
-
-        <input
-          type="password"
-          className="form-control mb-3"
-          value={admin}
-          autoComplete="off"
-          placeholder="Enter admin token"
-          onChange={e => {
-            setAdmin(e.target.value);
-            setAccounts([]);
-            setChecked(false);
-          }}
-        />
 
         <div className="d-flex gap-2 flex-wrap">
           <button
             className="btn text-white"
             style={{background:"#0a66c2"}}
-            disabled={busy || !admin.trim()}
+            disabled={busy}
             onClick={() => handleAction(true)}
           >
             <i className="bi bi-linkedin me-2"/>
@@ -127,7 +107,7 @@ export default function LinkedInConnection() {
 
           <button
             className="btn btn-outline-secondary"
-            disabled={busy || !admin.trim()}
+            disabled={busy}
             onClick={() => handleAction(false)}
           >
             <i className="bi bi-arrow-clockwise me-2"/>
