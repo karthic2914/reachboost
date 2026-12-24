@@ -223,21 +223,18 @@ export default function Dashboard() {
       {tab==="Distribution" && <div className="card border-0 shadow-sm mb-3"><div className="card-body"><label htmlFor="distribution-campaign" className="form-label">Choose a campaign</label><select id="distribution-campaign" className="form-select" disabled={busy} value={selected} onChange={e=>{const campaign=campaigns.find(c=>c.id===e.target.value);if(campaign){void boostCampaign(campaign);}else{setSelected("");setResults([]); setOpportunities([]); setDiscoveryWarning("");setConsent(false);setPublishToken("");}}}><option value="">Select campaign</option>{campaigns.map(c=><option key={c.id} value={c.id}>{c.topic} · {c.platform}</option>)}</select></div></div>}
       {tab==="Campaigns" && 
       <div className="rb-create card border-0 shadow-sm"><div className="card-body p-4">
-        <h5 className="fw-bold">Create a campaign</h5>
-        <p className="text-muted">Find relevant discussions for an existing post. Nothing is posted automatically.</p>
+        <div className="d-flex align-items-center gap-2 mb-3"><span className="rb-create-icon"><i className="bi bi-rocket-takeoff"/></span><div><h5 className="fw-bold mb-0">Grow your content</h5><small className="text-secondary">Create a campaign in seconds</small></div></div>
         <form onSubmit={e => { e.preventDefault(); void launch(); }}>
-          <label className="form-label d-block">Workspace admin token<input type="password" autoComplete="off" className="form-control" value={storageToken} onChange={e=>setStorageToken(e.target.value)} required /></label><button type="button" className="btn btn-sm btn-outline-secondary mb-3" disabled={busy||!storageToken} onClick={()=>void syncCampaigns()}>Sync saved campaigns</button>
-          <label className="form-label">Select Platform</label>
-          <div className="d-flex gap-3 flex-wrap mb-3">
-            {platforms.map(p => <button key={p} type="button" aria-pressed={platform === p} className={"btn btn-" + p.toLowerCase() + (platform === p ? " active" : "")} onClick={() => setPlatform(p)}><i className={"bi bi-" + p.toLowerCase() + " me-2"} />{p}</button>)}
-          </div>
-          <label htmlFor="post-url" className="form-label">Social Media Post URL</label>
-          <input id="post-url" type="url" required className="form-control mb-3" placeholder={"Enter your " + (platform || "social media") + " URL"} value={url} onChange={e => { setUrl(e.target.value); const p = detect(e.target.value); if (p) setPlatform(p); }} />
-          <label htmlFor="topic" className="form-label">Content Topic {platform === "YouTube" ? "(optional — auto-suggested from video)" : ""}</label>
-          <input id="topic" required={platform !== "YouTube"} maxLength={200} className="form-control mb-3" placeholder="e.g. AI coding tools" value={content} onChange={e => setContent(e.target.value)} />
-          <label htmlFor="audience" className="form-label">Target Audience (optional)</label>
-          <input id="audience" className="form-control mb-3" placeholder="e.g. Technology professionals" value={audience} onChange={e => setAudience(e.target.value)} />
-          <button disabled={busy || !ready} className="btn btn-primary px-4"><i className="bi bi-rocket-takeoff me-2" />{busy ? "Working…" : "Boost My Reach"}</button>
+          <label htmlFor="post-url" className="form-label fw-semibold">1. Paste your content link</label>
+          <div className="input-group mb-2"><span className="input-group-text bg-white"><i className="bi bi-link-45deg"/></span><input id="post-url" type="url" required className="form-control" placeholder="https://..." value={url} onChange={e=>{setUrl(e.target.value);setPlatform(detect(e.target.value)||"");}} /></div>
+          <div className="d-flex align-items-center flex-wrap gap-2 mb-3"><small className="text-secondary">{platform?"Detected:":"Supported:"}</small>{platforms.map(p=><span key={p} className={"rb-platform-pill "+(platform===p?"rb-platform-selected":"")}><i className={"bi bi-"+p.toLowerCase()+" me-1"}/>{p}</span>)}</div>
+          <label htmlFor="topic" className="form-label fw-semibold">2. Content topic <span className="text-secondary fw-normal">{platform==="YouTube"?"(optional)":""}</span></label>
+          <input id="topic" required={platform!=="YouTube"} maxLength={200} className="form-control mb-2" placeholder={platform==="YouTube"?"Auto-detected from video":"What is your content about?"} value={content} onChange={e=>setContent(e.target.value)}/>
+          <label htmlFor="audience" className="form-label">Target audience <span className="text-secondary">(optional)</span></label>
+          <input id="audience" className="form-control mb-3" placeholder="e.g. Software developers" value={audience} onChange={e=>setAudience(e.target.value)}/>
+          <div className="rb-auth-panel mb-3"><label className="form-label fw-semibold"><i className="bi bi-shield-lock me-1"/>Workspace access</label><input type="password" aria-label="Workspace admin token" autoComplete="off" placeholder="Enter workspace token" className="form-control" value={storageToken} onChange={e=>setStorageToken(e.target.value)} required/><button type="button" className="btn btn-link btn-sm p-0" disabled={busy||!storageToken} onClick={()=>void syncCampaigns()}><i className="bi bi-arrow-repeat me-1"/>Sync saved campaigns</button></div>
+          <button disabled={busy||!ready||!platform||!storageToken} className="btn btn-primary w-100 py-2"><i className="bi bi-arrow-right-circle me-2"/>{busy?"Working…":"Create & analyze campaign"}</button>
+          <p className="small text-secondary text-center mt-2 mb-0"><i className="bi bi-shield-check me-1"/>Public promotion requires your approval.</p>
         </form>
       </div></div>}
       {tab==="Distribution" && !current && <div className="card rb-empty"><div className="card-body text-center py-4"><i className="bi bi-rocket-takeoff fs-2 text-primary"/><h5 className="mt-3">Start growing your content</h5><p className="text-secondary">Select an existing campaign to discover relevant audiences and promotion opportunities.</p>{!campaigns.length&&<button className="btn btn-primary" onClick={()=>setTab("Campaigns")}>Create campaign</button>}</div></div>}
@@ -355,6 +352,11 @@ export default function Dashboard() {
         .rb-main .card {border-radius:12px;}
         .rb-main .card-body {padding:1rem;}
         .rb-main .alert {padding:.5rem .75rem;margin-bottom:.5rem;}
+        .rb-create-icon {display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:#e5f0e9;color:#17634d;font-size:1.25rem;}
+        .rb-platform-pill {border:1px solid #e1e5e2;border-radius:20px;padding:3px 9px;font-size:.75rem;color:#66736d;}
+        .rb-platform-selected {background:#e5f0e9;border-color:#83b29e;color:#17634d;font-weight:600;}
+        .rb-auth-panel {background:#f5f7f5;border:1px solid #e4e9e5;border-radius:10px;padding:10px 12px;}
+        .rb-create .input-group .form-control {margin-bottom:0!important;}
         .rb-create .form-label {font-size:.875rem;margin-bottom:.25rem;}
         .rb-create .form-control {margin-bottom:.65rem!important;}
         .rb-create .card-body {padding:1rem!important;}
