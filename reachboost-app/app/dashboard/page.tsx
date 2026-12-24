@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 type Platform = "LinkedIn" | "Facebook" | "YouTube";
 type Stats = { title: string; channel?: string; thumbnail?: string | null; tags?: string[]; subscribers?: number | null; views: number | null; likes: number | null; comments: number | null; checkedAt: string };
+type Opportunity = { platform: string; audience: string; url: string };
 type Discussion = { id: string; title: string; url: string; points: number; comments: number; date: string };
 type Campaign = { id: string; platform: Platform; url: string; topic: string; audience: string; createdAt: string; baseline?: Stats; latest?: Stats; completed?: string[]; manual?: { reach: number; reactions: number; comments: number; checkedAt: string } };
 const platforms: Platform[] = ["LinkedIn", "Facebook", "YouTube"];
@@ -35,6 +36,8 @@ export default function Dashboard() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [ready, setReady] = useState(false);
   const [results, setResults] = useState<Discussion[]>([]);
+  const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
+  const [discoveryWarning, setDiscoveryWarning] = useState("");
   const [selected, setSelected] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -91,7 +94,9 @@ export default function Dashboard() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
     setResults(data.results);
-    setNotice(data.results.length ? "Relevant Hacker News discussions found. Review community rules before sharing." : "No matching discussions found. Try a shorter topic.");
+    setOpportunities(data.opportunities || []);
+    setDiscoveryWarning(data.warning || "");
+    
   }
 
   async function boostCampaign(campaign: Campaign) {
@@ -100,14 +105,14 @@ export default function Dashboard() {
     setDistributionView("Audience");
     setConsent(false);
     setPublishToken("");
-    setResults([]);
+    setResults([]); setOpportunities([]); setDiscoveryWarning("");
     setError("");
     setNotice("");
     setBusy(true);
 
     try {
       await discover(campaign.topic);
-      setNotice("Boost plan ready. Review distribution opportunities.");
+      
     } catch (e) {
       setError(e instanceof Error ? e.message : "Boost failed.");
     } finally {
@@ -116,7 +121,7 @@ export default function Dashboard() {
   }
 
   async function launch() {
-    setError(""); setNotice(""); setResults([]);
+    setError(""); setNotice(""); setResults([]); setOpportunities([]); setDiscoveryWarning("");
     const detected = detect(url);
     if (!detected || (platform && platform !== detected)) { setError("Enter a valid HTTPS URL matching your platform."); return; }
     if (detected !== "YouTube" && !content.trim()) { setError("Enter a content topic."); return; }
@@ -191,7 +196,7 @@ export default function Dashboard() {
         <div className="col-xl-4"><div className="card border-0 shadow-sm h-100"><div className="card-body p-3"><h5 className="fw-bold mb-2">Platform performance</h5>{platforms.map(p=><div className="d-flex align-items-center gap-2 border-bottom py-2" key={p}><i className={"bi bi-"+p.toLowerCase()+" fs-4"} style={{color:p==="YouTube"?"#dc2626":"#0866ff"}}/><span>{p}</span><span className="ms-auto small text-secondary">{p==="YouTube"?(tracked.length?views+" views":"No data"):"Manual tracking"}</span></div>)}</div></div></div>
       </div>}</>}
       {tab==="Settings" && <><div className="row g-3">{platforms.map(p=><div className="col-md-4" key={p}><div className="card h-100"><div className="card-body"><i className={"bi bi-"+p.toLowerCase()+" rb-platform-icon"} style={{color:p==="YouTube"?"#dc2626":"#0866ff"}}/><h5 className="mt-3">{p}</h5><span className="rb-status">{p==="YouTube"?"Server API configuration":"Authorization pending"}</span><p className="small text-secondary mt-3 mb-0">{p==="YouTube"?"Refresh a campaign to verify API access.":"Manual tracking is available until analytics integration is approved."}</p></div></div></div>)}</div><div className="card mt-3"><div className="card-body"><h5><i className="bi bi-shield-lock me-2"/>Security</h5><p className="text-secondary small mb-0">Manage credentials privately in server environment variables. Never share API keys or tokens.</p></div></div></>}
-      {tab==="Distribution" && <div className="card border-0 shadow-sm mb-3"><div className="card-body"><label htmlFor="distribution-campaign" className="form-label">Choose a campaign</label><select id="distribution-campaign" className="form-select" value={selected} onChange={e=>{const campaign=campaigns.find(c=>c.id===e.target.value);if(campaign){void boostCampaign(campaign);}else{setSelected("");setResults([]);setConsent(false);setPublishToken("");}}}><option value="">Select campaign</option>{campaigns.map(c=><option key={c.id} value={c.id}>{c.topic} · {c.platform}</option>)}</select></div></div>}
+      {tab==="Distribution" && <div className="card border-0 shadow-sm mb-3"><div className="card-body"><label htmlFor="distribution-campaign" className="form-label">Choose a campaign</label><select id="distribution-campaign" className="form-select" disabled={busy} value={selected} onChange={e=>{const campaign=campaigns.find(c=>c.id===e.target.value);if(campaign){void boostCampaign(campaign);}else{setSelected("");setResults([]); setOpportunities([]); setDiscoveryWarning("");setConsent(false);setPublishToken("");}}}><option value="">Select campaign</option>{campaigns.map(c=><option key={c.id} value={c.id}>{c.topic} · {c.platform}</option>)}</select></div></div>}
       {tab==="Campaigns" && 
       <div className="rb-create card border-0 shadow-sm"><div className="card-body p-4">
         <h5 className="fw-bold">Create a campaign</h5>
@@ -211,8 +216,8 @@ export default function Dashboard() {
         </form>
       </div></div>}
       {tab==="Distribution" && !current && <div className="card rb-empty"><div className="card-body text-center py-4"><i className="bi bi-rocket-takeoff fs-2 text-primary"/><h5 className="mt-3">Start growing your content</h5><p className="text-secondary">Select an existing campaign to discover relevant audiences and promotion opportunities.</p>{!campaigns.length&&<button className="btn btn-primary" onClick={()=>setTab("Campaigns")}>Create campaign</button>}</div></div>}
-      {tab==="Distribution" && current && <div className="card mb-3 rb-boost-summary"><div className="card-body"><div className="small text-secondary mb-1">ACTIVE CAMPAIGN · {current.platform}</div><h5 className="mb-2">{current.topic}</h5><div className="d-flex flex-wrap gap-4 small"><span><strong>{current.latest?.views??current.manual?.reach??"—"}</strong> views / reach</span><span><strong>{current.completed?.length??0}/6</strong> promotion actions</span><span><strong>{results.length}</strong> discussions found</span></div></div></div>}
-      {tab==="Distribution" && current && <div className="d-flex flex-wrap gap-2 mb-2" aria-label="Boost sections">{["Audience","Promotion","Video stats"].filter(v=>v!=="Video stats"||current.latest).map(v=><button key={v} className={"btn btn-sm "+(distributionView===v?"btn-primary":"btn-outline-secondary")} aria-pressed={distributionView===v} onClick={()=>setDistributionView(v)}>{v}</button>)}</div>}
+      {tab==="Distribution" && current && <div className="rb-boost-strip mb-2"><div><span className="small text-secondary">Views / reach</span><strong>{current.latest?.views??current.manual?.reach??"—"}</strong></div><div><span className="small text-secondary">New views</span><strong>{current.latest?.views!=null&&current.baseline?.views!=null?current.latest.views-current.baseline.views:"—"}</strong></div><div><span className="small text-secondary">Actions completed</span><strong>{current.completed?.length??0}/6</strong></div></div>}
+      {tab==="Distribution" && current && <div className="rb-boost-tabs d-flex flex-wrap gap-2 mb-2" aria-label="Boost sections">{["Audience","Promotion","Video stats"].filter(v=>v!=="Video stats"||current.latest).map((v,i)=><button key={v} className={"btn "+(distributionView===v?"btn-primary":"btn-outline-secondary")} aria-pressed={distributionView===v} onClick={()=>setDistributionView(v)}>{i+1}. {v==="Video stats"?"Measure":v}</button>)}</div>}
       {tab==="Distribution" && current && distributionView==="Promotion" && <div id="distribution-engine" className="card border-0 shadow-sm mb-4"><div className="card-body p-4">
         <h4>Smart Distribution Engine</h4>
         <div className="border rounded p-3 mb-3"><h5>Publish to ReachBoost discovery</h5><p>Make this post discoverable by visitors to the portal.</p><label className="d-block mb-2"><input type="checkbox" className="form-check-input me-2" checked={consent} onChange={e=>setConsent(e.target.checked)}/>I have permission to share this content publicly.</label><input type="password" autoComplete="off" aria-label="Admin token" placeholder="Admin token" className="form-control mb-2" value={publishToken} onChange={e=>setPublishToken(e.target.value)}/><button className="btn btn-primary me-2" disabled={busy || !consent || !publishToken} onClick={()=>void publish(current)}>Publish to discovery</button><a href="/discover" className="btn btn-outline-primary">Explore content</a></div>
@@ -257,12 +262,19 @@ export default function Dashboard() {
         <ul><li>Share the video with relevant communities only where permitted.</li><li>Invite viewers to answer a specific question about the video.</li><li>Use YouTube Studio to review retention and thumbnail click-through rate.</li></ul>
         <p className="small text-muted">No automatic views, likes, comments or subscriptions are generated.</p>
       </div></div>}
-      {tab==="Distribution" && current && distributionView==="Audience" && <div className="rb-discussions card border-0 shadow-sm mb-2"><div className="card-body p-4">
-        <h4>Audience Discovery: {current.topic}</h4>
-        <p className="text-muted small">Topic-matched Hacker News discussions. Review community rules before sharing.</p>{busy&&<p role="status">Finding discussions…</p>}{!busy&&!results.length&&<p className="small text-secondary">No discussions displayed. Try refreshing or use the Promotion tab for community search links.</p>}
-        <button className="btn btn-outline-primary mb-3" disabled={busy} onClick={async () => { setBusy(true); setError(""); setResults([]); try { await discover(current.topic); } catch { setError("Discovery unavailable."); } finally { setBusy(false); } }}>Refresh discussions</button>
-        {results.map(r => <div className="border-top py-3" key={r.id}><a href={r.url} target="_blank" rel="noreferrer">{r.title}</a><div className="small text-muted">{r.points} points · {r.comments} comments · {r.date.slice(0, 10)}</div></div>)}
-      </div></div>}
+      {tab==="Distribution" && current && distributionView==="Audience" && <div className="rb-audience-grid">
+        <section className="card rb-channels"><div className="card-body"><h5>Find your audience</h5><p className="small text-secondary">Open a channel to find relevant communities. These are search links, not verified placements.</p>
+          {opportunities.map(o=><a key={o.platform} href={o.url} target="_blank" rel="noreferrer" className="rb-channel"><span className="rb-channel-icon"><i className={"bi bi-"+(({"Reddit":"reddit","LinkedIn":"linkedin","Facebook":"facebook","YouTube":"youtube","DEV Community":"code-slash","Hacker News":"chat-square-text"} as Record<string,string>)[o.platform]||"globe")}/></span><span className="flex-grow-1"><strong>{o.platform}</strong><small>{o.audience}</small></span><i className="bi bi-box-arrow-up-right"/></a>)}
+          {busy&&<p className="small text-secondary" role="status">Finding opportunities…</p>}
+          <button className="btn btn-primary w-100 mt-3" onClick={()=>setDistributionView("Promotion")}>Next: promotion <i className="bi bi-arrow-right"/></button>
+        </div></section>
+        <section className="card rb-live"><div className="card-body"><div className="d-flex align-items-center justify-content-between gap-2 mb-2"><h5 className="mb-0">Recent discussions <span className="rb-status">{results.length}</span></h5><button className="btn btn-sm btn-outline-primary" disabled={busy} onClick={()=>void boostCampaign(current)}><i className="bi bi-arrow-clockwise me-1"/>Refresh</button></div><p className="small text-secondary">Hacker News · last 90 days · ranked by activity. Review rules before sharing.</p>
+          {discoveryWarning&&<p className="small text-warning-emphasis" role="status">{discoveryWarning}</p>}
+          {busy&&<p role="status" className="small">Searching…</p>}
+          {!busy&&!results.length&&<p className="small text-secondary">No recent matching discussions. Try the channel searches instead.</p>}
+          {results.map(r=><a className="rb-result" key={r.id} href={r.url} target="_blank" rel="noreferrer"><span><strong>{r.title}</strong><small>{r.comments} comments · {r.points} points · {r.date.slice(0,10)}</small></span><i className="bi bi-arrow-up-right"/></a>)}
+        </div></section>
+      </div>}
       {tab==="Overview" && <div className="rb-hero card mb-3"><div className="card-body d-flex align-items-center justify-content-between flex-wrap gap-3"><div><div className="small rb-eyebrow">YOUR NEXT STEP</div><h4 className="mt-1 mb-1">Turn content into conversations.</h4><p className="mb-0 small">Find relevant communities, plan promotion and measure real results.</p></div><button className="btn btn-light" disabled={busy} onClick={()=>{if(campaigns[0])void boostCampaign(campaigns[0]);else setTab("Campaigns");}}><i className="bi bi-rocket-takeoff me-2"/>{campaigns.length?"Boost latest campaign":"Create campaign"}</button></div></div>}
       {(tab==="Overview"||tab==="Campaigns"||tab==="Analytics") && <div className="rb-recent card border-0 shadow-sm"><div className="card-body p-3">
         <div className="d-flex align-items-center justify-content-between mb-2"><h5 className="fw-bold mb-0">{tab==="Overview"?"Recent campaigns":"Campaigns"}</h5>{tab==="Overview"&&<button className="btn btn-sm btn-link text-decoration-none" onClick={()=>setTab("Campaigns")}>View all <i className="bi bi-arrow-right"/></button>}</div>
@@ -294,6 +306,16 @@ export default function Dashboard() {
         .rb-platform-icon {font-size:2rem;}
         .rb-status {display:inline-block;background:#f0f3f9;color:#475569;border-radius:6px;padding:4px 8px;font-size:11px;}
         .rb-main .rb-boost-summary {border-left:3px solid #5146e5!important;}
+        .rb-boost-strip {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
+        .rb-boost-strip>div {background:white;border:1px solid #e4e9f2;border-radius:10px;padding:10px 14px;}
+        .rb-boost-strip strong {display:block;font-size:1.35rem;}
+        .rb-audience-grid {display:grid;grid-template-columns:minmax(240px,.85fr) minmax(0,1.4fr);gap:12px;align-items:start;}
+        .rb-channel,.rb-result {display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #edf0f6;text-decoration:none;color:#18243b;font-size:13px;}
+        .rb-channel:hover,.rb-result:hover {color:#5146e5;}
+        .rb-channel small,.rb-result small {display:block;color:#64748b;font-size:11px;}
+        .rb-channel-icon {display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:#eef0ff;color:#5146e5;flex-shrink:0;}
+        .rb-result {justify-content:space-between;}
+        @media(max-width:767px){.rb-audience-grid{grid-template-columns:1fr;}}
         .rb-main .rb-empty {border-style:dashed!important;}
         .rb-main .card {border-radius:12px;}
         .rb-main .card-body {padding:1rem;}
@@ -307,7 +329,10 @@ export default function Dashboard() {
           .rb-workspace {height:100%;min-height:0;overflow:hidden;}
           .rb-workspace>aside {overflow-y:auto;}
           .rb-main {height:100%;min-height:0;overflow:auto;display:flex;flex-direction:column;padding:12px!important;}
-          .rb-main> :not(.rb-recent):not(.rb-discussions) {flex-shrink:0;}
+          .rb-main> :not(.rb-recent):not(.rb-discussions):not(.rb-audience-grid) {flex-shrink:0;}
+          .rb-audience-grid {min-height:0;flex:1 1 auto;overflow:auto;}
+          .rb-distribution>.card:first-of-type {margin-bottom:8px!important;}
+          .rb-distribution>div:first-child {margin-bottom:8px!important;}
           .rb-main .row {--bs-gutter-y:.5rem;}
           .rb-main .card-body {padding:12px!important;}
           .rb-recent,.rb-discussions {min-height:100px;flex:0 1 auto;overflow:auto;}
