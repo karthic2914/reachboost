@@ -53,7 +53,9 @@ export async function GET(request: Request) {
 
     endpoint.searchParams.set("query", topic);
     endpoint.searchParams.set("tags", "story");
-    endpoint.searchParams.set("hitsPerPage", "15");
+    endpoint.searchParams.set("hitsPerPage", "50");
+    const cutoff = Math.floor(Date.now() / 1000) - 90 * 86400;
+    endpoint.searchParams.set("numericFilters", `created_at_i>${cutoff}`);
 
     const response = await fetch(endpoint, {
       cache: "no-store",
@@ -83,7 +85,9 @@ export async function GET(request: Request) {
         comments: hit.num_comments ?? 0,
         date: hit.created_at
       })
-    );
+    ).filter((hit: { title: string; date: string }) => hit.title && Date.parse(hit.date) >= cutoff * 1000)
+      .sort((a: { comments: number; points: number }, b: { comments: number; points: number }) => (b.comments * 2 + b.points) - (a.comments * 2 + a.points))
+      .slice(0, 15);
 
     return NextResponse.json({
       topic,
