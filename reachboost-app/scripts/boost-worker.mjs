@@ -8,7 +8,7 @@ async function tick() {
     const {rows} = await client.query(`SELECT j.id,j.campaign_id,c.platform,c.post_url,c.topic,c.target_audience FROM boost_jobs j JOIN campaigns c ON c.id=j.campaign_id WHERE j.state<>'paused' AND c.growth_state NOT IN ('goal_achieved','completed','paused','stopped') AND j.next_run<=NOW() ORDER BY j.next_run LIMIT 1 FOR UPDATE OF j SKIP LOCKED`);
     const job = rows[0];
     if (!job) { await client.query("COMMIT"); return; }
-    await client.query("INSERT INTO public_posts(campaign_id,title,is_published) VALUES($1,$2,true) ON CONFLICT(campaign_id) DO UPDATE SET is_published=true",[job.campaign_id,job.topic]);
+    // Monitoring alone never authorizes public directory publication.
     let error = job.platform === "YouTube" ? null : "Automatic measurement unavailable for this platform.";
     if (job.platform === "YouTube") {
       try {
@@ -36,8 +36,27 @@ async function tick() {
         await client.query("INSERT INTO analytics(campaign_id,views,likes,comments,subscribers,source) VALUES($1,$2,$3,$4,$5,'youtube')",[job.campaign_id,stats.viewCount,stats.likeCount??null,stats.commentCount??null,subscribers]);
         await client.query(`UPDATE campaign_goals g SET baseline=COALESCE(g.baseline,m.value),latest=m.value FROM (VALUES ('views',$2::bigint),('likes',$3::bigint),('comments',$4::bigint),('subscribers',$5::bigint)) AS m(metric,value) WHERE g.campaign_id=$1 AND g.metric=m.metric AND m.value IS NOT NULL`,[job.campaign_id,stats.viewCount,stats.likeCount??null,stats.commentCount??null,subscribers]);
         const keywords = Array.isArray(snippet.tags) ? snippet.tags.filter(t=>typeof t==="string").slice(0,30) : [];
+        // Sample public API search results, not personalized YouTube rankings.
+        const prior = await client.query("SELECT metadata->'searchVisibility' AS sample FROM content_intelligence WHERE campaign_id=$1",[job.campaign_id]);
+        let searchVisibility = prior.rows[0]?.sample || null;
+        if (!searchVisibility || Date.now()-Date.parse(searchVisibility.checkedAt)>=86400000) {
+          const queries=[...new Set([job.topic, ...keywords.filter(t=>t.trim().split(/\s+/).length>=2)].map(t=>t.trim().slice(0,100)).filter(Boolean))].slice(0,3);
+          const samples=[];
+          for(const query of queries) {
+            try {
+              const search=new URL("https://www.googleapis.com/youtube/v3/search");
+              search.search=new URLSearchParams({part:"snippet",type:"video",order:"relevance",maxResults:"25",q:query,key:process.env.YOUTUBE_API_KEY}).toString();
+              const sr=await fetch(search,{signal:AbortSignal.timeout(10000)});
+              if(!sr.ok){samples.push({query,status:"unavailable",rank:null});if(sr.status===403||sr.status===429)break;continue;}
+              const items=(await sr.json()).items||[];
+              const index=items.findIndex(x=>x.id?.videoId===id);
+              samples.push({query,status:"sampled",rank:index<0?null:index+1,resultsChecked:items.length,comparisonTitles:items.filter(x=>x.id?.videoId!==id).slice(0,3).map(x=>x.snippet?.title).filter(Boolean)});
+            }catch{samples.push({query,status:"unavailable",rank:null});}
+          }
+          searchVisibility={checkedAt:new Date().toISOString(),source:"YouTube Data API search.list",scope:"Non-personalized relevance sample; null rank means not found or unavailable, see status",samples};
+        }
         await client.query("UPDATE campaigns SET content_title=$2,content_description=$3,content_type='video',keywords=$4,analyzed_at=NOW() WHERE id=$1",[job.campaign_id,snippet.title||job.topic,snippet.description||"",keywords]);
-        await client.query(`INSERT INTO content_intelligence(campaign_id,metadata,audience,analysis_status) VALUES($1,$2::jsonb,$3::jsonb,'metadata_ready') ON CONFLICT(campaign_id) DO UPDATE SET metadata=EXCLUDED.metadata,audience=EXCLUDED.audience,analysis_status=EXCLUDED.analysis_status,updated_at=NOW()`,[job.campaign_id,JSON.stringify({title:snippet.title,channel:snippet.channelTitle,keywords,source:"YouTube Data API"}),JSON.stringify({declaredAudience:job.target_audience||null,topic:job.topic,verifiedAudience:false})]);
+        await client.query(`INSERT INTO content_intelligence(campaign_id,metadata,audience,analysis_status) VALUES($1,$2::jsonb,$3::jsonb,'metadata_ready') ON CONFLICT(campaign_id) DO UPDATE SET metadata=EXCLUDED.metadata,audience=EXCLUDED.audience,analysis_status=EXCLUDED.analysis_status,updated_at=NOW()`,[job.campaign_id,JSON.stringify({title:snippet.title,channel:snippet.channelTitle,keywords,searchVisibility,source:"YouTube Data API"}),JSON.stringify({declaredAudience:job.target_audience||null,topic:job.topic,verifiedAudience:false})]);
       } catch { error = "YouTube measurement unavailable; will retry."; }
     }
     try {
