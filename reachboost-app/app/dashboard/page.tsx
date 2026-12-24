@@ -166,16 +166,16 @@ export default function Dashboard() {
   return (
     <div className="rb-workspace d-flex flex-column flex-lg-row" style={{background:"#f4f6fb"}}>
       <aside className="p-3 text-white" style={{background:"#111827",minWidth:220}}>
-        <div className="small text-uppercase text-white-50 mb-3">Workspace</div>
+        <div className="rb-sidebar-label"><span className="rb-brand-icon"><i className="bi bi-lightning-charge-fill"/></span><div><strong>Growth workspace</strong><small>Organic distribution</small></div></div>
         <nav className="d-flex flex-wrap flex-lg-column gap-2" aria-label="Workspace navigation">
-          {[["Overview","grid"],["Campaigns","megaphone"],["Distribution","share"],["Analytics","graph-up"],["Settings","gear"]].map(([name,icon])=><button key={name} type="button" aria-current={tab===name?"page":undefined} className="btn text-start text-white" style={{background:tab===name?"#4f46e5":"transparent"}} onClick={()=>setTab(name)}><i className={"bi bi-"+icon+" me-2"}/>{name==="Distribution"?"Smart Boost":name}</button>)}
+          {[["Overview","grid"],["Campaigns","megaphone"],["Distribution","share"],["Analytics","graph-up"],["Settings","gear"]].map(([name,icon])=><button key={name} type="button" aria-current={tab===name?"page":undefined} className="btn text-start text-white" style={{background:tab===name?"#4f46e5":"transparent"}} onClick={()=>{if(name==="Distribution"&&!current&&campaigns.length&&!busy){void boostCampaign(campaigns[0]);}else{setTab(name);}}}><i className={"bi bi-"+icon+" me-2"}/>{name==="Distribution"?"Smart Boost":name}</button>)}
           
         </nav>
       </aside>
       <div className={"rb-main flex-grow-1 p-3 rb-"+tab.toLowerCase()} style={{minWidth:0}}>
       <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3">
-        <div><div className="small text-secondary">WORKSPACE / {tab.toUpperCase()}</div><h1 className="fw-bold mt-1 mb-1">{tab==="Overview"?"Performance overview":tab==="Distribution"?"Smart Boost":tab}</h1><p className="text-secondary mb-0">{tab==="Analytics"?"Compare measured campaign performance.":tab==="Distribution"?"Find relevant audiences and plan promotion.":tab==="Settings"?"Manage platform connections.":tab==="Campaigns"?"Manage and promote existing posts.":"Track, distribute and grow your content."}</p></div>
-        <button className="btn text-white" style={{background:"#4f46e5"}} onClick={()=>setTab("Campaigns")}><i className="bi bi-plus-lg me-2"/>New campaign</button>
+        <div><div className="small text-secondary">WORKSPACE / {tab==="Distribution"?"SMART BOOST":tab.toUpperCase()}</div><h1 className="fw-bold mt-1 mb-1">{tab==="Overview"?"Performance overview":tab==="Distribution"?"Smart Boost":tab}</h1><p className="text-secondary mb-0">{tab==="Analytics"?"Compare measured campaign performance.":tab==="Distribution"?"Find relevant audiences and plan promotion.":tab==="Settings"?"Manage platform connections.":tab==="Campaigns"?"Manage and promote existing posts.":"Track, distribute and grow your content."}</p></div>
+        {tab==="Overview"&&<button className="btn btn-primary" onClick={()=>setTab("Campaigns")}><i className="bi bi-plus-lg me-2"/>New campaign</button>}
       </div>
       {error && <div role="alert" className="alert alert-warning">{error}</div>}
       {notice && <div role="status" className="alert alert-info">{notice}</div>}
@@ -190,7 +190,7 @@ export default function Dashboard() {
         </div></div></div>
         <div className="col-xl-4"><div className="card border-0 shadow-sm h-100"><div className="card-body p-3"><h5 className="fw-bold mb-2">Platform performance</h5>{platforms.map(p=><div className="d-flex align-items-center gap-2 border-bottom py-2" key={p}><i className={"bi bi-"+p.toLowerCase()+" fs-4"} style={{color:p==="YouTube"?"#dc2626":"#0866ff"}}/><span>{p}</span><span className="ms-auto small text-secondary">{p==="YouTube"?(tracked.length?views+" views":"No data"):"Manual tracking"}</span></div>)}</div></div></div>
       </div>}</>}
-      {tab==="Settings" && <div className="card border-0 shadow-sm"><div className="card-body p-4"><h5>Platform connections</h5><p>YouTube: API key configured on the server separately.</p><p>LinkedIn: analytics authorization pending.</p><p>Facebook: analytics integration pending.</p><p className="text-secondary small">Manage server credentials privately in environment variables.</p></div></div>}
+      {tab==="Settings" && <><div className="row g-3">{platforms.map(p=><div className="col-md-4" key={p}><div className="card h-100"><div className="card-body"><i className={"bi bi-"+p.toLowerCase()+" rb-platform-icon"} style={{color:p==="YouTube"?"#dc2626":"#0866ff"}}/><h5 className="mt-3">{p}</h5><span className="rb-status">{p==="YouTube"?"Server API configuration":"Authorization pending"}</span><p className="small text-secondary mt-3 mb-0">{p==="YouTube"?"Refresh a campaign to verify API access.":"Manual tracking is available until analytics integration is approved."}</p></div></div></div>)}</div><div className="card mt-3"><div className="card-body"><h5><i className="bi bi-shield-lock me-2"/>Security</h5><p className="text-secondary small mb-0">Manage credentials privately in server environment variables. Never share API keys or tokens.</p></div></div></>}
       {tab==="Distribution" && <div className="card border-0 shadow-sm mb-3"><div className="card-body"><label htmlFor="distribution-campaign" className="form-label">Choose a campaign</label><select id="distribution-campaign" className="form-select" value={selected} onChange={e=>{const campaign=campaigns.find(c=>c.id===e.target.value);if(campaign){void boostCampaign(campaign);}else{setSelected("");setResults([]);setConsent(false);setPublishToken("");}}}><option value="">Select campaign</option>{campaigns.map(c=><option key={c.id} value={c.id}>{c.topic} · {c.platform}</option>)}</select></div></div>}
       {tab==="Campaigns" && 
       <div className="rb-create card border-0 shadow-sm"><div className="card-body p-4">
@@ -210,6 +210,8 @@ export default function Dashboard() {
           <button disabled={busy || !ready} className="btn btn-primary px-4"><i className="bi bi-rocket-takeoff me-2" />{busy ? "Working…" : "Boost My Reach"}</button>
         </form>
       </div></div>}
+      {tab==="Distribution" && !current && <div className="card rb-empty"><div className="card-body text-center py-4"><i className="bi bi-rocket-takeoff fs-2 text-primary"/><h5 className="mt-3">Start growing your content</h5><p className="text-secondary">Select an existing campaign to discover relevant audiences and promotion opportunities.</p>{!campaigns.length&&<button className="btn btn-primary" onClick={()=>setTab("Campaigns")}>Create campaign</button>}</div></div>}
+      {tab==="Distribution" && current && <div className="card mb-3 rb-boost-summary"><div className="card-body"><div className="small text-secondary mb-1">ACTIVE CAMPAIGN · {current.platform}</div><h5 className="mb-2">{current.topic}</h5><div className="d-flex flex-wrap gap-4 small"><span><strong>{current.latest?.views??current.manual?.reach??"—"}</strong> views / reach</span><span><strong>{current.completed?.length??0}/6</strong> promotion actions</span><span><strong>{results.length}</strong> discussions found</span></div></div></div>}
       {tab==="Distribution" && current && <div className="d-flex flex-wrap gap-2 mb-2" aria-label="Boost sections">{["Audience","Promotion","Video stats"].filter(v=>v!=="Video stats"||current.latest).map(v=><button key={v} className={"btn btn-sm "+(distributionView===v?"btn-primary":"btn-outline-secondary")} aria-pressed={distributionView===v} onClick={()=>setDistributionView(v)}>{v}</button>)}</div>}
       {tab==="Distribution" && current && distributionView==="Promotion" && <div id="distribution-engine" className="card border-0 shadow-sm mb-4"><div className="card-body p-4">
         <h4>Smart Distribution Engine</h4>
@@ -261,15 +263,38 @@ export default function Dashboard() {
         <button className="btn btn-outline-primary mb-3" disabled={busy} onClick={async () => { setBusy(true); setError(""); setResults([]); try { await discover(current.topic); } catch { setError("Discovery unavailable."); } finally { setBusy(false); } }}>Refresh discussions</button>
         {results.map(r => <div className="border-top py-3" key={r.id}><a href={r.url} target="_blank" rel="noreferrer">{r.title}</a><div className="small text-muted">{r.points} points · {r.comments} comments · {r.date.slice(0, 10)}</div></div>)}
       </div></div>}
+      {tab==="Overview" && <div className="rb-hero card mb-3"><div className="card-body d-flex align-items-center justify-content-between flex-wrap gap-3"><div><div className="small rb-eyebrow">YOUR NEXT STEP</div><h4 className="mt-1 mb-1">Turn content into conversations.</h4><p className="mb-0 small">Find relevant communities, plan promotion and measure real results.</p></div><button className="btn btn-light" disabled={busy} onClick={()=>{if(campaigns[0])void boostCampaign(campaigns[0]);else setTab("Campaigns");}}><i className="bi bi-rocket-takeoff me-2"/>{campaigns.length?"Boost latest campaign":"Create campaign"}</button></div></div>}
       {(tab==="Overview"||tab==="Campaigns"||tab==="Analytics") && <div className="rb-recent card border-0 shadow-sm"><div className="card-body p-3">
         <div className="d-flex align-items-center justify-content-between mb-2"><h5 className="fw-bold mb-0">{tab==="Overview"?"Recent campaigns":"Campaigns"}</h5>{tab==="Overview"&&<button className="btn btn-sm btn-link text-decoration-none" onClick={()=>setTab("Campaigns")}>View all <i className="bi bi-arrow-right"/></button>}</div>
         {!campaigns.length ? <p className="text-muted text-center py-3 mb-0">No campaigns yet.</p> : <div className="table-responsive rb-table"><table className="table table-sm align-middle mb-0"><thead className="table-light"><tr className="small text-secondary"><th scope="col">Campaign</th><th scope="col">Views / reach</th><th scope="col">Engagements</th><th scope="col">Growth</th><th scope="col" className="text-end">Actions</th></tr></thead><tbody>
-        {(tab==="Overview"?campaigns.slice(0,2):campaigns).map(c=>{const reach=c.latest?.views??c.manual?.reach;const engagement=c.latest?.likes!=null&&c.latest?.comments!=null?c.latest.likes+c.latest.comments:c.manual?c.manual.reactions+c.manual.comments:null;const growth=c.latest?.views!=null&&c.baseline?.views!=null?c.latest.views-c.baseline.views:null;return <tr key={c.id}><td style={{maxWidth:320}}><div className="d-flex align-items-center gap-2"><span className="rounded d-inline-flex align-items-center justify-content-center flex-shrink-0" style={{width:34,height:34,background:c.platform==="YouTube"?"#fef2f2":"#eff6ff",color:c.platform==="YouTube"?"#dc2626":"#0866ff"}}><i className={"bi bi-"+c.platform.toLowerCase()}/></span><div style={{minWidth:0}}><div className="fw-semibold small text-truncate" title={c.topic}>{c.topic}</div><small className="text-secondary">{c.platform}</small></div></div></td><td className="small">{reach?.toLocaleString()??"—"}</td><td className="small">{engagement?.toLocaleString()??"—"}</td><td className={"small "+(growth!=null&&growth>0?"text-success":growth!=null&&growth<0?"text-danger":"text-secondary")}>{growth==null?"—":(growth>0?"+":"")+growth.toLocaleString()}</td><td className="text-end text-nowrap"><a className="btn btn-sm btn-outline-secondary me-1" href={c.url} target="_blank" rel="noreferrer" title="Open original post" aria-label={"Open original post: "+c.topic}><i className="bi bi-box-arrow-up-right"/></a>{c.platform==="YouTube"&&<button disabled={busy} className="btn btn-sm btn-outline-secondary me-1" title="Refresh statistics" aria-label={"Refresh statistics: "+c.topic} onClick={()=>void refresh(c)}><i className="bi bi-arrow-clockwise"/></button>}<button disabled={busy} className="btn btn-sm btn-outline-primary" onClick={()=>void boostCampaign(c)}><i className="bi bi-rocket-takeoff me-1"/>Boost</button></td></tr>})}
+        {(tab==="Overview"?campaigns.slice(0,2):campaigns).map(c=>{const reach=c.latest?.views??c.manual?.reach;const engagement=c.latest?.likes!=null&&c.latest?.comments!=null?c.latest.likes+c.latest.comments:c.manual?c.manual.reactions+c.manual.comments:null;const growth=c.latest?.views!=null&&c.baseline?.views!=null?c.latest.views-c.baseline.views:null;return <tr key={c.id}><td style={{maxWidth:320}}><div className="d-flex align-items-center gap-2"><span className="rounded d-inline-flex align-items-center justify-content-center flex-shrink-0" style={{width:34,height:34,background:c.platform==="YouTube"?"#fef2f2":"#eff6ff",color:c.platform==="YouTube"?"#dc2626":"#0866ff"}}><i className={"bi bi-"+c.platform.toLowerCase()}/></span><div style={{minWidth:0}}><div className="fw-semibold small text-break" title={c.topic}>{c.topic}</div><small className="text-secondary">{c.platform}</small></div></div></td><td className="small">{reach?.toLocaleString()??"—"}</td><td className="small">{engagement?.toLocaleString()??"—"}</td><td className={"small "+(growth!=null&&growth>0?"text-success":growth!=null&&growth<0?"text-danger":"text-secondary")}>{growth==null?"—":(growth>0?"+":"")+growth.toLocaleString()}</td><td className="text-end text-nowrap"><a className="btn btn-sm btn-outline-secondary me-1" href={c.url} target="_blank" rel="noreferrer" title="Open original post" aria-label={"Open original post: "+c.topic}><i className="bi bi-box-arrow-up-right"/></a>{c.platform==="YouTube"&&<button disabled={busy} className="btn btn-sm btn-outline-secondary me-1" title="Refresh statistics" aria-label={"Refresh statistics: "+c.topic} onClick={()=>void refresh(c)}><i className="bi bi-arrow-clockwise"/></button>}<button disabled={busy} className="btn btn-sm btn-outline-primary" onClick={()=>void boostCampaign(c)}><i className="bi bi-rocket-takeoff me-1"/>Boost</button></td></tr>})}
         </tbody></table></div>}
       </div></div>}
       </div>
       <style jsx global>{`
-        .rb-main h1 {font-size:2rem;}
+        .rb-workspace {background:#f5f7fb!important;color:#18243b;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
+        .rb-workspace>aside {background:#111d32!important;min-width:220px;}
+        .rb-sidebar-label {display:flex;align-items:center;gap:10px;margin:4px 0 24px;font-size:13px;}
+        .rb-sidebar-label small {display:block;color:#a5b4cb;font-size:11px;}
+        .rb-brand-icon {background:#5146e5;border-radius:10px;padding:9px;font-size:18px;}
+        .rb-workspace nav .btn {border:0;border-radius:9px;padding:10px 12px;font-size:14px;}
+        .rb-workspace nav .btn:hover {background:#263650!important;}
+        .rb-workspace nav .btn[aria-current=page] {background:#5146e5!important;}
+        .rb-main h1 {font-size:1.85rem;letter-spacing:-.045em;}
+        .rb-main h5 {font-size:1rem;font-weight:650;letter-spacing:-.015em;}
+        .rb-main .btn {border-radius:8px;font-size:.85rem;}
+        .rb-main .btn-primary {background:#5146e5;border-color:#5146e5;}
+        .rb-main .form-control,.rb-main .form-select {border-color:#dce2ed;border-radius:8px;font-size:.9rem;}
+        .rb-main .card {border:1px solid #e4e9f2!important;box-shadow:0 2px 8px #17243b08!important;}
+        .rb-main .table th {font-size:.72rem;font-weight:600;white-space:normal;color:#64748b;background:#f6f8fc;}
+        .rb-main .table td {border-color:#edf0f6;}
+        .rb-main .rb-hero {background:linear-gradient(115deg,#24356b,#5146e5);color:white;border:0!important;}
+        .rb-hero p,.rb-eyebrow {color:#e0e7ff;}
+        .rb-eyebrow {letter-spacing:.12em;font-size:10px;}
+        .rb-platform-icon {font-size:2rem;}
+        .rb-status {display:inline-block;background:#f0f3f9;color:#475569;border-radius:6px;padding:4px 8px;font-size:11px;}
+        .rb-main .rb-boost-summary {border-left:3px solid #5146e5!important;}
+        .rb-main .rb-empty {border-style:dashed!important;}
         .rb-main .card {border-radius:12px;}
         .rb-main .card-body {padding:1rem;}
         .rb-main .alert {padding:.5rem .75rem;margin-bottom:.5rem;}
@@ -285,7 +310,7 @@ export default function Dashboard() {
           .rb-main> :not(.rb-recent):not(.rb-discussions) {flex-shrink:0;}
           .rb-main .row {--bs-gutter-y:.5rem;}
           .rb-main .card-body {padding:12px!important;}
-          .rb-recent,.rb-discussions {min-height:100px;flex:1 1 0;overflow:auto;}
+          .rb-recent,.rb-discussions {min-height:100px;flex:0 1 auto;overflow:auto;}
           .rb-main .table td {padding-top:.35rem;padding-bottom:.35rem;}
           .rb-campaigns {display:grid;grid-template-columns:minmax(300px, .85fr) minmax(0,1.15fr);grid-template-rows:auto minmax(0,1fr);gap:12px;align-content:start;}
           .rb-campaigns> :not(.rb-create):not(.rb-recent) {grid-column:1/-1;margin-bottom:0!important;}
