@@ -13,8 +13,13 @@ export async function GET(request: Request) {
   if (!authorized(request)) return NextResponse.json({error:"Authorization required"},{status:401});
   try {
     const result = await pool.query(
-       `SELECT c.*, first_read.reading AS baseline_reading, last_read.reading AS latest_reading
+       `SELECT c.*, j.state AS job_state, j.last_error AS job_error,
+       ci.analysis_status, ci.opportunities AS discovered_opportunities,
+       (SELECT COALESCE(json_agg(pa.status),'[]'::json) FROM promotion_actions pa WHERE pa.campaign_id=c.id) AS promotion_states,
+       first_read.reading AS baseline_reading, last_read.reading AS latest_reading
       FROM campaigns c
+      LEFT JOIN boost_jobs j ON j.campaign_id=c.id
+      LEFT JOIN content_intelligence ci ON ci.campaign_id=c.id
       LEFT JOIN LATERAL (SELECT jsonb_build_object('views',a.views,'likes',a.likes,'comments',a.comments,'subscribers',a.subscribers,'checkedAt',a.recorded_at,'source',a.source) AS reading FROM analytics a WHERE a.campaign_id=c.id AND a.source='youtube' AND c.platform='YouTube' ORDER BY a.recorded_at ASC,a.id ASC LIMIT 1) first_read ON true
       LEFT JOIN LATERAL (SELECT jsonb_build_object('views',a.views,'likes',a.likes,'comments',a.comments,'subscribers',a.subscribers,'checkedAt',a.recorded_at,'source',a.source) AS reading FROM analytics a WHERE a.campaign_id=c.id AND a.source='youtube' AND c.platform='YouTube' ORDER BY a.recorded_at DESC,a.id DESC LIMIT 1) last_read ON true
       ORDER BY c.created_at DESC`
