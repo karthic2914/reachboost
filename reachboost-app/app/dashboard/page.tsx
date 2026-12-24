@@ -37,6 +37,16 @@ export default function Dashboard() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [publishToken, setPublishToken] = useState("");
+  const [consent, setConsent] = useState(false);
+  async function publish(campaign: Campaign) {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const r = await fetch("/api/distribution", {method:"POST", headers:{"Content-Type":"application/json",Authorization:"Bearer "+publishToken}, body:JSON.stringify({platform:campaign.platform,url:campaign.url,topic:campaign.topic,consent})});
+      const data = await r.json(); if(!r.ok) throw Error(data.error || "Publication failed");
+      setNotice("Published to ReachBoost discovery portal."); setConsent(false); setPublishToken("");
+    } catch(e) {setError(e instanceof Error ? e.message : "Publication failed");} finally {setBusy(false);}
+  }
 
   useEffect(() => {
     try { setCampaigns(JSON.parse(localStorage.getItem("reachboost-campaigns-v1") || "[]")); }
@@ -71,6 +81,7 @@ export default function Dashboard() {
       const topic = content.trim() || stats?.tags?.slice(0, 2).join(" ").slice(0, 200) || stats?.title.slice(0, 200) || "";
       const campaign: Campaign = { id: crypto.randomUUID(), platform: detected, url: url.trim(), topic, audience: audience.trim(), createdAt: new Date().toISOString(), baseline: stats, latest: stats };
       setCampaigns(previous => [campaign, ...previous]);
+      setConsent(false);
       setSelected(campaign.id);
       setContent(topic);
       await discover(topic);
@@ -132,6 +143,7 @@ export default function Dashboard() {
       </div></div>
       {current && <div className="card border-0 shadow-sm mb-4"><div className="card-body p-4">
         <h4>Smart Distribution Engine</h4>
+        <div className="border rounded p-3 mb-3"><h5>Publish to ReachBoost discovery</h5><p>Make this post discoverable by visitors to the portal.</p><label className="d-block mb-2"><input type="checkbox" className="form-check-input me-2" checked={consent} onChange={e=>setConsent(e.target.checked)}/>I have permission to share this content publicly.</label><input type="password" autoComplete="off" aria-label="Admin token" placeholder="Admin token" className="form-control mb-2" value={publishToken} onChange={e=>setPublishToken(e.target.value)}/><button className="btn btn-primary me-2" disabled={busy || !consent || !publishToken} onClick={()=>void publish(current)}>Publish to discovery</button><a href="/discover" className="btn btn-outline-primary">Explore content</a></div>
         <p className="text-muted">Find real audiences for your {current.platform} content. Search links are opportunities to investigate, not verified placements.</p>
         <div className="row g-3">
           {[
@@ -188,7 +200,7 @@ export default function Dashboard() {
           <p className="small text-muted">{c.audience || "Audience unspecified"}</p>
           {c.latest && <p>Views: {c.latest.views ?? "Unavailable"} · Likes: {c.latest.likes ?? "Unavailable"} · Comments: {c.latest.comments ?? "Unavailable"}<br />View change since first measurement: {c.latest.views != null && c.baseline?.views != null ? c.latest.views - c.baseline.views : "Unavailable"}<br /><small>Last checked: {new Date(c.latest.checkedAt).toLocaleString()}</small></p>}
           {c.platform === "YouTube" ? <button disabled={busy} className="btn btn-outline-primary btn-sm me-2" onClick={() => void refresh(c)}>Refresh real statistics</button> : <p className="small text-muted">Analytics integration pending platform authorization.</p>}
-          <button disabled={busy} className="btn btn-outline-secondary btn-sm" onClick={() => { setSelected(c.id); setResults([]); setNotice(""); window.scrollTo({ top: 0, behavior: "smooth" }); }}>View campaign</button>
+          <button disabled={busy} className="btn btn-outline-secondary btn-sm" onClick={() => { setConsent(false); setSelected(c.id); setResults([]); setNotice(""); window.scrollTo({ top: 0, behavior: "smooth" }); }}>View campaign</button>
         </div>)}
       </div></div>
     </div>
