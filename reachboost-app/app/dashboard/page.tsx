@@ -8,7 +8,7 @@ function Fold({title,children,initial=true,summary,className=""}:{title:string;c
 type Platform = "LinkedIn" | "Facebook" | "YouTube";
 type Stats = { title: string; channel?: string; thumbnail?: string | null; tags?: string[]; subscribers?: number | null; views: number | null; likes: number | null; comments: number | null; checkedAt: string };
 type Opportunity = { platform: string; audience: string; url: string };
-type Discussion = { id: string; title: string; url: string; points: number; comments: number; date: string };
+type Discussion = { platform?: string; relevance?: number; id: string; title: string; url: string; points: number; comments: number; date: string };
 type Workflow = { job_state?: string; job_error?: string; analysis_status?: string; discovered_opportunities?: unknown[]; promotion_states?: string[]; growth_state?: string };
 type Campaign = { workflow?: Workflow; id: string; platform: Platform; url: string; topic: string; audience: string; createdAt: string; baseline?: Stats; latest?: Stats; completed?: string[]; manual?: { reach: number; reactions: number; comments: number; checkedAt: string } };
 const platforms: Platform[] = ["LinkedIn", "Facebook", "YouTube"];
@@ -278,16 +278,16 @@ export default function Dashboard() {
         <p className="small text-muted">No automatic views, likes, comments or subscriptions are generated.</p>
       </div></div>}
       {tab==="Distribution" && current && distributionView==="Audience" && <div className="rb-audience-grid">
-        <Fold title="Audience intelligence" className="rb-channels"><div className="card-body"><p className="small text-secondary">Explore relevant channels. Only Hacker News results are retrieved automatically; other links are research shortcuts.</p>
+        <Fold title="Audience intelligence" className="rb-channels"><div className="card-body"><p className="small text-secondary">Explore relevant channels. Live discussions are retrieved from Hacker News and Stack Overflow. Other links are research shortcuts.</p>
           <div className="rb-channel-grid">{opportunities.map(o=><a key={o.platform} href={o.url} target="_blank" rel="noreferrer" className="rb-channel"><span className="rb-channel-icon"><i className={"bi bi-"+(({"Reddit":"reddit","LinkedIn":"linkedin","Facebook":"facebook","YouTube":"youtube","DEV Community":"code-slash","Hacker News":"chat-square-text"} as Record<string,string>)[o.platform]||"globe")}/></span><span className="flex-grow-1"><strong>{o.platform}</strong><small>{o.audience}</small></span><i className="bi bi-box-arrow-up-right"/></a>)}</div>
           {busy&&<p className="small text-secondary" role="status">Finding opportunities…</p>}
           <button className="btn btn-primary w-100 mt-3" onClick={()=>setDistributionView("Promotion")}>Next: distribution <i className="bi bi-arrow-right"/></button>
         </div></Fold>
-        <section className="card rb-live"><div className="card-body"><div className="d-flex align-items-center justify-content-between gap-2 mb-2"><h5 className="mb-0">Relevant discussions <span className="rb-status">{results.length}</span></h5><button className="btn btn-sm btn-outline-primary" disabled={busy} onClick={()=>void boostCampaign(current)}><i className="bi bi-arrow-clockwise me-1"/>Refresh</button></div><p className="small text-secondary">Hacker News · last 90 days · ranked by activity. Review rules before sharing.</p>
+        <section className="card rb-live"><div className="card-body"><div className="d-flex align-items-center justify-content-between gap-2 mb-2"><h5 className="mb-0">Relevant discussions <span className="rb-status">{results.length}</span></h5><button className="btn btn-sm btn-outline-primary" disabled={busy} onClick={()=>void boostCampaign(current)}><i className="bi bi-arrow-clockwise me-1"/>Refresh</button></div><p className="small text-secondary">Last 90 days · ranked by topic relevance and activity. Research only; review rules before sharing.</p>
           {discoveryWarning&&<p className="small text-warning-emphasis" role="status">{discoveryWarning}</p>}
           {busy&&<p role="status" className="small">Searching…</p>}
           {!busy&&!results.length&&<p className="small text-secondary">No recent matching discussions. Try the channel searches instead.</p>}
-          {results.map(r=><a className="rb-result" key={r.id} href={r.url} target="_blank" rel="noreferrer"><span><strong>{r.title}</strong><small>{r.comments} comments · {r.points} points · {r.date.slice(0,10)}</small></span><i className="bi bi-arrow-up-right"/></a>)}
+          {results.map(r=><a className="rb-result" key={r.id} href={r.url} target="_blank" rel="noreferrer"><span><strong>{r.title}</strong><small>{r.platform||"Hacker News"} · {r.comments} {r.platform==="Stack Overflow"?"answers":"comments"} · {r.points} points · {r.date.slice(0,10)}</small></span><i className="bi bi-arrow-up-right"/></a>)}
         </div></section>
       </div>}
       {tab==="Overview" && <div className="rb-dynamic-overview">
