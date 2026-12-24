@@ -12,7 +12,9 @@ function authorized(request: Request) {
 export async function POST(request: Request) {
   if (!authorized(request)) return NextResponse.json({error:"Authorization required"}, {status:401});
   try {
-    const {url, platform, topic, consent, promotion, audience} = await request.json();
+    const {url, platform, topic, consent, promotion, audience, goals, durationDays} = await request.json();
+    const allowedMetrics = new Set(["views","likes","comments","subscribers","followers","impressions","shares"]);
+    if (goals !== undefined && (!Array.isArray(goals) || goals.length<1 || goals.length>7 || goals.some(g=>!g || !allowedMetrics.has(g.metric) || !Number.isSafeInteger(g.target) || g.target<1 || g.target>1000000000) || new Set(goals.map(g=>g.metric)).size!==goals.length || ![0,7,30,90].includes(durationDays))) return NextResponse.json({error:"Invalid growth objectives or duration"},{status:400});
     if (promotion != null && (typeof promotion !== "object" || promotion.approved !== true || typeof promotion.accountId !== "string" || !/^\d{1,18}$/.test(promotion.accountId) || typeof promotion.title !== "string" || !promotion.title.trim() || promotion.title.length > 200 || typeof promotion.commentary !== "string" || !promotion.commentary.trim() || promotion.commentary.length > 3000)) return NextResponse.json({error:"Invalid promotion approval"}, {status:400});
     if (audience != null && (typeof audience !== "string" || audience.length > 500)) return NextResponse.json({error:"Invalid audience"}, {status:400});
     const domains: Record<string,string[]> = {YouTube:["youtube.com","youtu.be"], LinkedIn:["linkedin.com"], Facebook:["facebook.com","fb.watch"]};
@@ -27,6 +29,11 @@ export async function POST(request: Request) {
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[u.href]);
       const existing = await client.query("SELECT id FROM campaigns WHERE platform=$1 AND post_url=$2 ORDER BY id LIMIT 1",[platform,u.href]);
       const id = existing.rows[0]?.id ?? (await client.query("INSERT INTO campaigns(platform,post_url,topic,target_audience) VALUES($1,$2,$3,$4) RETURNING id",[platform,u.href,topic.trim(),audience || null])).rows[0].id;
+      if (goals !== undefined) {
+        const started = await client.query("UPDATE campaigns SET growth_state='running',growth_started_at=NOW(),growth_ends_at=CASE WHEN $2::int=0 THEN NULL ELSE NOW()+$2::int*interval '1 day' END WHERE id=$1 AND growth_state='not_started' RETURNING id",[id,durationDays]);
+        if (!started.rowCount) {await client.query("ROLLBACK");return NextResponse.json({error:"Campaign objectives already activated"},{status:409});}
+        for (const g of goals) await client.query("INSERT INTO campaign_goals(campaign_id,metric,target) VALUES($1,$2,$3)",[id,g.metric,g.target]);
+      }
       const job = await client.query("INSERT INTO boost_jobs(campaign_id) VALUES($1) ON CONFLICT(campaign_id) DO UPDATE SET state='queued',next_run=NOW(),last_error=NULL,updated_at=NOW() RETURNING id,state",[id]);
       let action = null;
       if (promotion) {
@@ -51,11 +58,12 @@ export async function GET(request: Request) {
   const id = new URL(request.url).searchParams.get("id") || "";
   if (!/^\d{1,18}$/.test(id)) return NextResponse.json({error:"Invalid job"}, {status:400});
   try {
-    const result = await pool.query(`SELECT j.id,j.campaign_id,j.state,j.last_error,j.updated_at,j.next_run,p.is_published,
+    const result = await pool.query(`SELECT j.id,j.campaign_id,j.state,j.last_error,j.updated_at,j.next_run,p.is_published,c.growth_state,c.growth_started_at,c.growth_ends_at,c.growth_finished_at,
+      (SELECT COALESCE(json_agg(row_to_json(g) ORDER BY g.metric),'[]'::json) FROM campaign_goals g WHERE g.campaign_id=j.campaign_id) AS goals,
       (SELECT COALESCE(json_agg(json_build_object('id',pa.id,'status',pa.status,'external_post_id',pa.external_post_id,'published_at',pa.published_at,'last_error',pa.last_error) ORDER BY pa.id),'[]'::json) FROM promotion_actions pa WHERE pa.campaign_id=j.campaign_id) AS promotions,
       (SELECT count(*) FROM click_events WHERE public_post_id=p.id) AS clicks,
       (SELECT row_to_json(a) FROM analytics a WHERE a.campaign_id=j.campaign_id ORDER BY recorded_at DESC LIMIT 1) AS latest
-      FROM boost_jobs j LEFT JOIN public_posts p ON p.campaign_id=j.campaign_id WHERE j.id=$1`,[id]);
+      FROM boost_jobs j JOIN campaigns c ON c.id=j.campaign_id LEFT JOIN public_posts p ON p.campaign_id=j.campaign_id WHERE j.id=$1`,[id]);
     return result.rows.length ? NextResponse.json(result.rows[0]) : NextResponse.json({error:"Job not found"},{status:404});
   } catch { return NextResponse.json({error:"Status unavailable"},{status:503}); }
 }
