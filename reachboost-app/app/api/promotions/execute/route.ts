@@ -62,9 +62,11 @@ export async function POST(request: Request) {
     }
 
     try {
+      let destination=action.post_url;
+      if(action.tracking_enabled){const base=new URL(process.env.REACHBOOST_PUBLIC_URL||'');if(base.protocol!=='https:'||base.username||base.password||base.port||base.hostname==='localhost'||base.hostname.endsWith('.app.github.dev'))throw Error('Public URL unavailable');const link=new URL('/api/referral',base);link.searchParams.set('id',String(action.id));destination=link.href;}
       const published = await publishLinkedIn(
         String(action.account_id),
-        action.post_url,
+        destination,
         action.title,
         action.commentary
       );
