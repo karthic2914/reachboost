@@ -30,6 +30,14 @@ function videoId(value: string) {
   return u.hostname === "youtu.be" ? u.pathname.split("/")[1] : u.searchParams.get("v") || u.pathname.split("/")[2] || "";
 }
 
+function sameContent(a:string,b:string) {
+  try {
+    const x=new URL(a), y=new URL(b);
+    if(detect(a)==="YouTube"&&detect(b)==="YouTube") return /^[A-Za-z0-9_-]{11}$/.test(videoId(a))&&videoId(a)===videoId(b);
+    x.hash="";y.hash="";return x.href===y.href;
+  } catch {return false;}
+}
+
 export default function Dashboard() {
   const [tab, setTab] = useState("Overview");
   const [distributionView, setDistributionView] = useState("Promotion");
@@ -39,6 +47,7 @@ export default function Dashboard() {
   const [audience, setAudience] = useState("");
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [ready, setReady] = useState(false);
+  const duplicateCampaign = campaigns.find(c=>sameContent(c.url,url));
   const [results, setResults] = useState<Discussion[]>([]);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [discoveryWarning, setDiscoveryWarning] = useState("");
@@ -65,13 +74,13 @@ export default function Dashboard() {
         if(stopped)return;
         setCampaigns(previous=>{
           const next=rows.map(row=>{
-            const old=previous.find(c=>c.id===String(row.id)||c.url===row.post_url);
+            const old=previous.find(c=>c.id===String(row.id)||sameContent(c.url,row.post_url));
             const reading=row.latest_reading;
             const latest=reading&&(!old?.latest||Date.parse(reading.checkedAt)>=Date.parse(old.latest.checkedAt))?{...old?.latest,...reading,title:old?.latest?.title||row.topic}:old?.latest;
             const baseline=old?.baseline??(row.baseline_reading?{...row.baseline_reading,title:row.topic}:undefined);
             return {...old,id:String(row.id),platform:row.platform,url:row.post_url,topic:row.topic,audience:row.target_audience||"",createdAt:row.created_at,latest,baseline,workflow:{job_state:row.job_state,job_error:row.job_error,analysis_status:row.analysis_status,discovered_opportunities:row.discovered_opportunities,promotion_states:row.promotion_states,growth_state:row.growth_state}};
           });
-          return [...next,...previous.filter(c=>!next.some(n=>n.id===c.id||n.url===c.url))];
+          return [...next,...previous.filter(c=>!next.some(n=>n.id===c.id||sameContent(n.url,c.url)))];
         });
         setAnalyticsSync("Database checked "+new Date().toLocaleTimeString());
       }catch{if(!stopped)setAnalyticsSync("Sync unavailable · showing last readings");}finally{pending=false;}
@@ -167,6 +176,7 @@ export default function Dashboard() {
     if (!detected || (platform && platform !== detected)) { setError("Enter a valid HTTPS URL matching your platform."); return; }
     if (detected !== "YouTube" && !content.trim()) { setError("Enter a content topic."); return; }
     if (detected === "YouTube" && !/^[A-Za-z0-9_-]{11}$/.test(videoId(url))) { setError("Enter a YouTube video URL."); return; }
+    if (duplicateCampaign) { await boostCampaign(duplicateCampaign); return; }
     setBusy(true);
     try {
       let stats: Stats | undefined;
@@ -175,11 +185,15 @@ export default function Dashboard() {
       const metadata = [stats?.title, ...(stats?.tags || [])].join(" ").toLowerCase();
       const suggestedAudience = /coding|programming|developer|javascript|software|web development/.test(metadata) ? "Software developers, web developers" + (/\bai\b|artificial intelligence/.test(metadata) ? ", AI enthusiasts" : "") : /\bai\b|artificial intelligence/.test(metadata) ? "AI enthusiasts" : /cooking|recipe|food/.test(metadata) ? "Home cooks and food enthusiasts" : /gaming|gameplay/.test(metadata) ? "Gaming enthusiasts" : "";
       const targetAudience = audience.trim() || suggestedAudience;
-      const response = await fetch("/api/campaigns",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({platform:detected,post_url:url.trim(),topic,target_audience:targetAudience})});
-      const saved = await response.json();
-      if (!response.ok) throw Error(saved.error || "Campaign storage failed");
+      const normalized = detected==="YouTube" ? "https://www.youtube.com/watch?v="+videoId(url) : url.trim();
+      let saved = {id:crypto.randomUUID(),post_url:normalized,topic,target_audience:targetAudience,created_at:new Date().toISOString(),already_exists:false};
+      if(storageToken){
+        const response = await fetch("/api/campaigns",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({platform:detected,post_url:normalized,topic,target_audience:targetAudience})});
+        saved = await response.json();
+        if (!response.ok) throw Error((saved as {error?:string}).error || "Campaign storage failed");
+      }
       const campaign: Campaign = { id: String(saved.id), platform: detected, url: saved.post_url, topic:saved.topic, audience:saved.target_audience||"", createdAt:saved.created_at, baseline: stats, latest: stats };
-      setCampaigns(previous => [campaign, ...previous.filter(c=>c.id!==campaign.id && !(c.platform===campaign.platform && c.url===campaign.url))]);
+      setCampaigns(previous => [campaign, ...previous.filter(c=>c.id!==campaign.id && !sameContent(c.url,campaign.url))]);
       setConsent(false);
       setSelected(campaign.id);
       setCommentary(topic+"\n\nWhat is your experience with this topic?");
@@ -187,6 +201,8 @@ export default function Dashboard() {
       setDistributionView("Promotion");
       setContent(""); setAudience(""); setUrl(""); setPlatform("");
       await discover(topic);
+      if(saved.already_exists)setNotice("This content is already in your campaigns.");
+      else if(!storageToken)setNotice("Campaign saved in this browser. Sign in once to sync and activate promotion.");
     } catch (e) { setError(e instanceof Error ? e.message : "Campaign failed."); }
     finally { setBusy(false); }
   }
@@ -254,8 +270,8 @@ export default function Dashboard() {
             <div><label htmlFor="post-url" className="form-label fw-semibold">Content link</label><div className="input-group"><span className="input-group-text bg-white"><i className={platform?"bi bi-"+platform.toLowerCase():"bi bi-link-45deg"}/></span><input id="post-url" type="url" required className="form-control" placeholder="https://..." value={url} onChange={e=>{setUrl(e.target.value);setPlatform(detect(e.target.value)||"");setContent("");setAudience("");}}/></div></div>
             {platform!=="YouTube"&&<div><label htmlFor="topic" className="form-label fw-semibold">Topic</label><input id="topic" required maxLength={200} className="form-control" placeholder="Content topic" value={content} onChange={e=>setContent(e.target.value)}/></div>}
             {platform!=="YouTube"&&<div><label htmlFor="audience" className="form-label fw-semibold">Audience <span className="fw-normal text-secondary">(optional)</span></label><input id="audience" className="form-control" placeholder="e.g. Software developers" value={audience} onChange={e=>setAudience(e.target.value)}/></div>}
-            {storageToken?<button disabled={busy||!ready||!platform} className="btn btn-primary rb-create-submit">{busy?"Analyzing…":"Analyze & create campaign"}</button>:<button type="button" className="btn btn-primary rb-create-submit" onClick={()=>setTab("Settings")}>Sign in</button>}
-          </div><div className="d-flex justify-content-between flex-wrap gap-2 mt-2 small text-secondary"><span>{platform?platform+" link detected.":"Supports YouTube, LinkedIn and Facebook."}</span><span>Nothing is posted publicly without your approval.</span></div>
+            {duplicateCampaign?<button type="button" disabled={busy} className="btn btn-primary rb-create-submit" onClick={()=>void boostCampaign(duplicateCampaign)}>Open existing campaign</button>:<button disabled={busy||!ready||!platform} className="btn btn-primary rb-create-submit">{busy?"Analyzing…":"Analyze & create campaign"}</button>}
+          </div><div className="d-flex justify-content-between flex-wrap gap-2 mt-2 small text-secondary"><span role="status">{duplicateCampaign?"This content is already in your campaigns.":platform?platform+" link detected.":"Supports YouTube, LinkedIn and Facebook."}</span><span>Nothing is posted publicly without your approval.</span></div>
         </form></div></div>}
       {tab==="Distribution" && !current && <div className="card rb-empty"><div className="card-body text-center py-4"><i className="bi bi-rocket-takeoff fs-2 text-primary"/><h5 className="mt-3">Start growing your content</h5><p className="text-secondary">Select an existing campaign to discover relevant audiences and promotion opportunities.</p>{!campaigns.length&&<button className="btn btn-primary" onClick={()=>setTab("Campaigns")}>Create campaign</button>}</div></div>}
 
