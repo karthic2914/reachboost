@@ -40,14 +40,15 @@ export async function POST(request: Request) {
       const job = await client.query("INSERT INTO boost_jobs(campaign_id) VALUES($1) ON CONFLICT(campaign_id) DO UPDATE SET state='queued',next_run=NOW(),last_error=NULL,updated_at=NOW() RETURNING id,state",[id]);
       let action = null;
       if (promotion) {
+        if(promotion.trackReferral===true){try{const base=new URL(process.env.REACHBOOST_PUBLIC_URL||'');if(base.protocol!=='https:'||base.username||base.password||base.port||base.hostname==='localhost'||base.hostname.endsWith('.app.github.dev'))throw Error();}catch{await client.query('ROLLBACK');return NextResponse.json({error:'A stable public HTTPS deployment is required for referral tracking'},{status:400});}}
         const account = await client.query("SELECT id FROM linkedin_accounts WHERE id=$1 AND token_expires_at>NOW()", [promotion.accountId]);
         if (!account.rowCount) {
           await client.query("ROLLBACK");
           return NextResponse.json({error:"Active LinkedIn account required"}, {status:400});
         }
-        const inserted = await client.query(`INSERT INTO promotion_actions(campaign_id,account_id,title,commentary,status,approved_at)
-          VALUES($1,$2,$3,$4,'approved',NOW()) ON CONFLICT(campaign_id,channel,account_id) DO NOTHING RETURNING id,status`,
-          [id,promotion.accountId,promotion.title.trim(),promotion.commentary.trim()]);
+        const inserted = await client.query(`INSERT INTO promotion_actions(campaign_id,account_id,title,commentary,status,approved_at,tracking_enabled)
+          VALUES($1,$2,$3,$4,'approved',NOW(),$5) ON CONFLICT(campaign_id,channel,account_id) DO NOTHING RETURNING id,status`,
+          [id,promotion.accountId,promotion.title.trim(),promotion.commentary.trim(),promotion.trackReferral===true]);
         action = inserted.rows[0] ?? (await client.query("SELECT id,status FROM promotion_actions WHERE campaign_id=$1 AND account_id=$2 AND channel='LinkedIn'",[id,promotion.accountId])).rows[0];
       }
       await client.query("COMMIT");
@@ -63,7 +64,7 @@ export async function GET(request: Request) {
   try {
     const result = await pool.query(`SELECT j.id,j.campaign_id,j.state,j.last_error,j.updated_at,j.next_run,p.is_published,c.growth_state,c.growth_started_at,c.growth_ends_at,c.growth_finished_at,
       (SELECT COALESCE(json_agg(row_to_json(g) ORDER BY g.metric),'[]'::json) FROM campaign_goals g WHERE g.campaign_id=j.campaign_id) AS goals,
-      (SELECT COALESCE(json_agg(json_build_object('id',pa.id,'status',pa.status,'external_post_id',pa.external_post_id,'published_at',pa.published_at,'last_error',pa.last_error) ORDER BY pa.id),'[]'::json) FROM promotion_actions pa WHERE pa.campaign_id=j.campaign_id) AS promotions,
+      (SELECT COALESCE(json_agg(json_build_object('id',pa.id,'status',pa.status,'external_post_id',pa.external_post_id,'published_at',pa.published_at,'last_error',pa.last_error,'referral_requests',(SELECT count(*) FROM promotion_referrals pr WHERE pr.action_id=pa.id)) ORDER BY pa.id),'[]'::json) FROM promotion_actions pa WHERE pa.campaign_id=j.campaign_id) AS promotions,
       (SELECT metadata->'strategy' FROM content_intelligence WHERE campaign_id=j.campaign_id) AS growth_strategy,
       (SELECT COALESCE(json_agg(row_to_json(t) ORDER BY t.recorded_at),'[]'::json) FROM (SELECT recorded_at,views,likes,comments,subscribers,source FROM analytics WHERE campaign_id=j.campaign_id AND source='youtube' ORDER BY recorded_at DESC LIMIT 168) t) AS measurement_history,
       (SELECT metadata->'searchVisibility' FROM content_intelligence WHERE campaign_id=j.campaign_id) AS search_visibility,
