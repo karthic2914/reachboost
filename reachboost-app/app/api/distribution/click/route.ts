@@ -9,7 +9,11 @@ export async function GET(request: Request) {
     const u = new URL(result.rows[0].post_url);
     const domains = ["linkedin.com","facebook.com","fb.watch","youtube.com","youtu.be"];
     if (u.protocol!=="https:" || u.username || u.password || u.port || !domains.some(d=>u.hostname===d || u.hostname.endsWith("."+d))) return new Response("Invalid destination",{status:400});
-    await pool.query("INSERT INTO click_events(public_post_id) VALUES($1)",[id]);
+    let referrer: string | null = null;
+    try { const source = new URL(request.headers.get("referer") || ""); if (["https:","http:"].includes(source.protocol)) referrer = source.hostname.slice(0,253); } catch { /* Referrer may be withheld. */ }
+    const agent = request.headers.get("user-agent") || "";
+    const preview = /bot|crawler|spider|preview|facebookexternalhit|linkedinbot|slackbot/i.test(agent) || /prefetch|preview/i.test(request.headers.get("purpose") || request.headers.get("sec-purpose") || "");
+    if (!preview) await pool.query("INSERT INTO click_events(public_post_id,referrer) VALUES($1,$2)",[id,referrer]);
     return NextResponse.redirect(u,302);
   } catch { return new Response("Unavailable",{status:503}); }
 }
