@@ -12,7 +12,9 @@ function authorized(request: Request) {
 export async function POST(request: Request) {
   if (!authorized(request)) return NextResponse.json({error:"Authorization required"}, {status:401});
   try {
-    const {url, platform, topic, consent} = await request.json();
+    const {url, platform, topic, consent, promotion, audience} = await request.json();
+    if (promotion != null && (typeof promotion !== "object" || promotion.approved !== true || typeof promotion.accountId !== "string" || !/^\d{1,18}$/.test(promotion.accountId) || typeof promotion.title !== "string" || !promotion.title.trim() || promotion.title.length > 200 || typeof promotion.commentary !== "string" || !promotion.commentary.trim() || promotion.commentary.length > 3000)) return NextResponse.json({error:"Invalid promotion approval"}, {status:400});
+    if (audience != null && (typeof audience !== "string" || audience.length > 500)) return NextResponse.json({error:"Invalid audience"}, {status:400});
     const domains: Record<string,string[]> = {YouTube:["youtube.com","youtu.be"], LinkedIn:["linkedin.com"], Facebook:["facebook.com","fb.watch"]};
     if (consent !== true || typeof platform !== "string" || !Object.hasOwn(domains,platform) || typeof topic !== "string" || !topic.trim() || topic.length > 300 || typeof url !== "string" || url.length > 2048) return NextResponse.json({error:"Invalid campaign or consent"}, {status:400});
     let u: URL;
@@ -24,10 +26,22 @@ export async function POST(request: Request) {
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[u.href]);
       const existing = await client.query("SELECT id FROM campaigns WHERE platform=$1 AND post_url=$2 ORDER BY id LIMIT 1",[platform,u.href]);
-      const id = existing.rows[0]?.id ?? (await client.query("INSERT INTO campaigns(platform,post_url,topic) VALUES($1,$2,$3) RETURNING id",[platform,u.href,topic.trim()])).rows[0].id;
+      const id = existing.rows[0]?.id ?? (await client.query("INSERT INTO campaigns(platform,post_url,topic,target_audience) VALUES($1,$2,$3,$4) RETURNING id",[platform,u.href,topic.trim(),audience || null])).rows[0].id;
       const job = await client.query("INSERT INTO boost_jobs(campaign_id) VALUES($1) ON CONFLICT(campaign_id) DO UPDATE SET state='queued',next_run=NOW(),last_error=NULL,updated_at=NOW() RETURNING id,state",[id]);
+      let action = null;
+      if (promotion) {
+        const account = await client.query("SELECT id FROM linkedin_accounts WHERE id=$1 AND token_expires_at>NOW()", [promotion.accountId]);
+        if (!account.rowCount) {
+          await client.query("ROLLBACK");
+          return NextResponse.json({error:"Active LinkedIn account required"}, {status:400});
+        }
+        const inserted = await client.query(`INSERT INTO promotion_actions(campaign_id,account_id,title,commentary,status,approved_at)
+          VALUES($1,$2,$3,$4,'approved',NOW()) ON CONFLICT(campaign_id,channel,account_id) DO NOTHING RETURNING id,status`,
+          [id,promotion.accountId,promotion.title.trim(),promotion.commentary.trim()]);
+        action = inserted.rows[0] ?? (await client.query("SELECT id,status FROM promotion_actions WHERE campaign_id=$1 AND account_id=$2 AND channel='LinkedIn'",[id,promotion.accountId])).rows[0];
+      }
       await client.query("COMMIT");
-      return NextResponse.json(job.rows[0],{status:202});
+      return NextResponse.json({...job.rows[0],campaignId:id,promotion:action},{status:202});
     } catch { await client.query("ROLLBACK"); throw new Error("Queue failed"); } finally { client.release(); }
   } catch { return NextResponse.json({error:"Boost queue unavailable; verify database migration"}, {status:503}); }
 }
