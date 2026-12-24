@@ -38,6 +38,20 @@ async function tick() {
         await client.query(`INSERT INTO content_intelligence(campaign_id,metadata,audience,analysis_status) VALUES($1,$2::jsonb,$3::jsonb,'metadata_ready') ON CONFLICT(campaign_id) DO UPDATE SET metadata=EXCLUDED.metadata,audience=EXCLUDED.audience,analysis_status=EXCLUDED.analysis_status,updated_at=NOW()`,[job.campaign_id,JSON.stringify({title:snippet.title,channel:snippet.channelTitle,keywords,source:"YouTube Data API"}),JSON.stringify({declaredAudience:job.target_audience||null,topic:job.topic,verifiedAudience:false})]);
       } catch { error = "YouTube measurement unavailable; will retry."; }
     }
+    try {
+      const search = new URL("https://hn.algolia.com/api/v1/search");
+      search.search = new URLSearchParams({query:job.topic.slice(0,200),tags:"story",hitsPerPage:"30",numericFilters:"created_at_i>"+Math.floor(Date.now()/1000-90*86400)}).toString();
+      const response = await fetch(search,{signal:AbortSignal.timeout(8000)});
+      if (!response.ok) throw Error("Discovery unavailable");
+      const hits = (await response.json()).hits || [];
+      const terms = job.topic.toLowerCase().match(/[a-z0-9]{3,}/g) || [];
+      const opportunities = hits.filter(h=>h.title && /^\d+$/.test(h.objectID||"")).map(h=>{
+        const title=h.title.toLowerCase();
+        const relevance=terms.length?terms.filter(t=>title.includes(t)).length/terms.length:0;
+        return {platform:"Hacker News",title:h.title,url:"https://news.ycombinator.com/item?id="+h.objectID,relevance,points:h.points||0,comments:h.num_comments||0,publicationAuthorized:false};
+      }).filter(h=>h.relevance>=0.5).sort((a,b)=>b.relevance-a.relevance || (b.comments*2+b.points)-(a.comments*2+a.points)).slice(0,10);
+      await client.query(`INSERT INTO content_intelligence(campaign_id,opportunities,analysis_status) VALUES($1,$2::jsonb,'discovery_ready') ON CONFLICT(campaign_id) DO UPDATE SET opportunities=EXCLUDED.opportunities,updated_at=NOW()`,[job.campaign_id,JSON.stringify(opportunities)]);
+    } catch { error = [error,"Audience discovery unavailable; will retry."].filter(Boolean).join(" "); }
     await client.query("UPDATE boost_jobs SET state='monitoring',next_run=NOW()+interval '1 hour',last_error=$2,updated_at=NOW() WHERE id=$1",[job.id,error]);
     await client.query("COMMIT");
   } catch { await client.query("ROLLBACK"); throw new Error("Worker transaction failed"); } finally {client.release();}
