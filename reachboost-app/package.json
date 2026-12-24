@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "db:migrate": "node --env-file=.env.local scripts/init-db.cjs"
+    "db:migrate": "node --env-file=.env.local scripts/init-db.mjs"
   },
   "dependencies": {
     "bootstrap": "^5.3.9",

@@ -1,6 +1,10 @@
-const { Pool } = require("pg");
-const fs = require("node:fs");
-const path = require("node:path");
+import pg from "pg";
+const { Pool } = pg;
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL
