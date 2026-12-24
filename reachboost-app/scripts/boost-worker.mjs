@@ -1,4 +1,5 @@
 import pg from "pg";
+import {optimizeStrategy} from "./strategy-optimizer.mjs";
 import {keywordIntelligence,discoverAudience} from "./growth-intelligence.mjs";
 const pool = new pg.Pool({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:5000,max:2});
 async function tick() {
@@ -6,9 +7,10 @@ async function tick() {
   try {
     await client.query("BEGIN");
     await client.query(`UPDATE campaigns c SET growth_state=CASE WHEN EXISTS(SELECT 1 FROM campaign_goals g WHERE g.campaign_id=c.id) AND NOT EXISTS(SELECT 1 FROM campaign_goals g WHERE g.campaign_id=c.id AND (g.baseline IS NULL OR g.latest IS NULL OR g.latest-g.baseline<g.target)) THEN 'goal_achieved' ELSE 'completed' END,growth_finished_at=NOW() WHERE growth_state='running' AND ((growth_ends_at IS NOT NULL AND growth_ends_at<=NOW()) OR (EXISTS(SELECT 1 FROM campaign_goals g WHERE g.campaign_id=c.id) AND NOT EXISTS(SELECT 1 FROM campaign_goals g WHERE g.campaign_id=c.id AND (g.baseline IS NULL OR g.latest IS NULL OR g.latest-g.baseline<g.target))))`);
-    const {rows} = await client.query(`SELECT j.id,j.campaign_id,c.platform,c.post_url,c.topic,c.target_audience FROM boost_jobs j JOIN campaigns c ON c.id=j.campaign_id WHERE j.state<>'paused' AND c.growth_state NOT IN ('goal_achieved','completed','paused','stopped') AND j.next_run<=NOW() ORDER BY j.next_run LIMIT 1 FOR UPDATE OF j SKIP LOCKED`);
+    const {rows} = await client.query(`SELECT j.id,j.campaign_id,c.platform,c.post_url,c.topic,c.target_audience,c.growth_objectives FROM boost_jobs j JOIN campaigns c ON c.id=j.campaign_id WHERE j.state<>'paused' AND c.growth_state NOT IN ('goal_achieved','completed','paused','stopped') AND j.next_run<=NOW() ORDER BY j.next_run LIMIT 1 FOR UPDATE OF j SKIP LOCKED`);
     const job = rows[0];
     if (!job) { await client.query("COMMIT"); return; }
+    const priorOptimization=(await client.query("SELECT metadata->'optimization' AS optimization FROM content_intelligence WHERE campaign_id=$1",[job.campaign_id])).rows[0]?.optimization;
     let intelligence=keywordIntelligence({topic:job.topic});
     // Monitoring alone never authorizes public directory publication.
     let error = job.platform === "YouTube" ? null : "Automatic measurement unavailable for this platform.";
@@ -43,7 +45,7 @@ async function tick() {
         const prior = await client.query("SELECT metadata->'searchVisibility' AS sample FROM content_intelligence WHERE campaign_id=$1",[job.campaign_id]);
         let searchVisibility = prior.rows[0]?.sample || null;
         if (!searchVisibility || Date.now()-Date.parse(searchVisibility.checkedAt)>=86400000) {
-          const queries=intelligence.queries;
+          const queries=(priorOptimization?.nextQueries||intelligence.queries).filter(q=>intelligence.ranked.some(k=>k.phrase===q)).slice(0,3);
           const samples=[];
           for(const query of queries) {
             try {
@@ -67,7 +69,7 @@ async function tick() {
         }
         const strategy = {generatedAt:new Date().toISOString(),recommendations,distribution:{channel:"LinkedIn",mode:"exact_post_approval_required"},automaticMetadataEdits:false,automaticCommunityPosting:false};
         await client.query("UPDATE campaigns SET content_title=$2,content_description=$3,content_type='video',keywords=$4,analyzed_at=NOW() WHERE id=$1",[job.campaign_id,snippet.title||job.topic,snippet.description||"",keywords]);
-        await client.query(`INSERT INTO content_intelligence(campaign_id,metadata,audience,analysis_status) VALUES($1,$2::jsonb,$3::jsonb,'metadata_ready') ON CONFLICT(campaign_id) DO UPDATE SET metadata=EXCLUDED.metadata,audience=content_intelligence.audience||EXCLUDED.audience,analysis_status=content_intelligence.analysis_status,updated_at=NOW()`,[job.campaign_id,JSON.stringify({title:snippet.title,channel:snippet.channelTitle,keywords,keywordIntelligence:intelligence,searchVisibility,strategy,source:"YouTube Data API"}),JSON.stringify({declaredAudience:job.target_audience||null,topic:job.topic,verifiedAudience:false})]);
+        await client.query(`INSERT INTO content_intelligence(campaign_id,metadata,audience,analysis_status) VALUES($1,$2::jsonb,$3::jsonb,'metadata_ready') ON CONFLICT(campaign_id) DO UPDATE SET metadata=content_intelligence.metadata||EXCLUDED.metadata,audience=content_intelligence.audience||EXCLUDED.audience,analysis_status=content_intelligence.analysis_status,updated_at=NOW()`,[job.campaign_id,JSON.stringify({title:snippet.title,channel:snippet.channelTitle,keywords,keywordIntelligence:intelligence,searchVisibility,strategy,source:"YouTube Data API"}),JSON.stringify({declaredAudience:job.target_audience||null,topic:job.topic,verifiedAudience:false})]);
       } catch { error = "YouTube measurement unavailable; will retry."; }
     }
     try {
@@ -75,12 +77,19 @@ async function tick() {
       const old=previous.rows[0]?.audience?.discovery;
       if(job.platform!=="YouTube"&&previous.rows[0]?.metadata?.keywordIntelligence)intelligence=keywordIntelligence({topic:job.topic});
       if(!old||!Number.isFinite(Date.parse(old.checkedAt))||Date.now()-Date.parse(old.checkedAt)>=21600000||old.status==="unavailable"){
-        const discovery=await discoverAudience(intelligence.queries,intelligence.ranked);
+        const discovery=await discoverAudience((priorOptimization?.nextQueries||intelligence.queries).filter(q=>intelligence.ranked.some(k=>k.phrase===q)),intelligence.ranked);
         const {opportunities,...summary}=discovery;
         await client.query(`INSERT INTO content_intelligence(campaign_id,metadata,audience,opportunities,analysis_status) VALUES($1,$2::jsonb,$3::jsonb,$4::jsonb,$5) ON CONFLICT(campaign_id) DO UPDATE SET metadata=content_intelligence.metadata||EXCLUDED.metadata,audience=content_intelligence.audience||EXCLUDED.audience,opportunities=CASE WHEN $5='discovery_unavailable' THEN content_intelligence.opportunities ELSE EXCLUDED.opportunities END,analysis_status=EXCLUDED.analysis_status,updated_at=NOW()`,[job.campaign_id,JSON.stringify({keywordIntelligence:intelligence}),JSON.stringify({discovery:summary,declaredAudience:job.target_audience||null,verifiedAudience:false}),JSON.stringify(opportunities),"discovery_"+discovery.status]);
         if(discovery.status!=="ready")error=[error,"Audience discovery "+discovery.status].filter(Boolean).join(" ");
       }
     } catch { error = [error,"Audience discovery unavailable; will retry."].filter(Boolean).join(" "); }
+    const evidence=(await client.query("SELECT metadata,opportunities,audience FROM content_intelligence WHERE campaign_id=$1",[job.campaign_id])).rows[0];
+    if(evidence){
+      const history=(await client.query("SELECT recorded_at,views,likes,comments,subscribers FROM analytics WHERE campaign_id=$1 AND source='youtube' ORDER BY recorded_at DESC LIMIT 168",[job.campaign_id])).rows;
+      const promotions=(await client.query("SELECT p.status,p.published_at,p.tracking_enabled,(SELECT count(*) FROM promotion_referrals r WHERE r.action_id=p.id) AS referral_requests FROM promotion_actions p WHERE p.campaign_id=$1",[job.campaign_id])).rows;
+      const optimization=optimizeStrategy({intelligence,visibility:evidence.metadata?.searchVisibility,opportunities:evidence.audience?.discovery?.status==="unavailable"?[]:evidence.opportunities,history,promotions,objectives:Array.isArray(job.growth_objectives)?job.growth_objectives:[],previous:priorOptimization});
+      await client.query("UPDATE content_intelligence SET metadata=metadata||$2::jsonb,updated_at=NOW() WHERE campaign_id=$1",[job.campaign_id,JSON.stringify({optimization})]);
+    }
     await client.query("UPDATE boost_jobs SET state='monitoring',next_run=NOW()+interval '1 hour',last_error=$2,updated_at=NOW() WHERE id=$1",[job.id,error]);
     await client.query("COMMIT");
   } catch { await client.query("ROLLBACK"); throw new Error("Worker transaction failed"); } finally {client.release();}
