@@ -1,4 +1,6 @@
 import pg from "pg";
+import {planAcquisition} from "./acquisition-planner.mjs";
+import {generatePromotion} from "./promotion-generator.mjs";
 import {youtubeAudience} from "./youtube-audience.mjs";
 import {optimizeStrategy} from "./strategy-optimizer.mjs";
 import {keywordIntelligence,discoverAudience} from "./growth-intelligence.mjs";
@@ -89,9 +91,9 @@ async function tick() {
     const evidence=(await client.query("SELECT metadata,opportunities,audience FROM content_intelligence WHERE campaign_id=$1",[job.campaign_id])).rows[0];
     if(evidence){
       const history=(await client.query("SELECT recorded_at,views,likes,comments,subscribers FROM analytics WHERE campaign_id=$1 AND source='youtube' ORDER BY recorded_at DESC LIMIT 168",[job.campaign_id])).rows;
-      const promotions=(await client.query("SELECT p.status,p.published_at,p.tracking_enabled,(SELECT count(*) FROM promotion_referrals r WHERE r.action_id=p.id) AS referral_requests FROM promotion_actions p WHERE p.campaign_id=$1",[job.campaign_id])).rows;
+      const promotions=(await client.query("SELECT p.status,p.published_at,p.tracking_enabled,p.commentary,(SELECT count(*) FROM promotion_referrals r WHERE r.action_id=p.id) AS referral_requests FROM promotion_actions p WHERE p.campaign_id=$1",[job.campaign_id])).rows;
       const optimization=optimizeStrategy({intelligence,visibility:evidence.metadata?.searchVisibility,opportunities:[...(evidence.audience?.discovery?.status==="unavailable"?[]:evidence.opportunities||[]),...(evidence.metadata?.youtubeAudience?.competitors||[]),...(evidence.metadata?.youtubeAudience?.questions||[]).map(q=>({title:q.question,tags:q.matchedTerms}))],history,promotions,objectives:Array.isArray(job.growth_objectives)?job.growth_objectives:[],previous:priorOptimization});
-      await client.query("UPDATE content_intelligence SET metadata=metadata||$2::jsonb,updated_at=NOW() WHERE campaign_id=$1",[job.campaign_id,JSON.stringify({optimization})]);
+      await client.query("UPDATE content_intelligence SET metadata=metadata||$2::jsonb,updated_at=NOW() WHERE campaign_id=$1",[job.campaign_id,JSON.stringify({optimization,acquisition:(()=>{const plan=planAcquisition({topic:job.topic,title:evidence.metadata?.title,opportunities:evidence.audience?.discovery?.status==="unavailable"?[]:evidence.opportunities||[],promotions,optimization});return {...plan,draft:generatePromotion({title:evidence.metadata?.title,topic:job.topic,plan,previous:promotions})};})()})]);
     }
     await client.query("UPDATE boost_jobs SET state='monitoring',next_run=NOW()+interval '1 hour',last_error=$2,updated_at=NOW() WHERE id=$1",[job.id,error]);
     await client.query("COMMIT");
