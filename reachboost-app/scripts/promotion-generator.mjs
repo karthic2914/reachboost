@@ -6,6 +6,19 @@ export function promotionVariants({title,topic,platform=""}){
  if(!subject)return [];
  const [head,...rest]=subject.split(/\s+[—–|-]\s+|:\s+/),about=rest.join(", ").trim(),names=head.split(/\s+vs\.?\s+/i).map(n=>n.trim()).filter(Boolean);
  const it=platform==="YouTube"?"This video":"This resource";
+ // For video acquisition, give readers a concrete reason to watch rather than asking for comments on the promotional post.
+ if(platform==="YouTube"){
+  const comparison=names.length>1&&names.every(n=>n.length<=30);
+  const focus=comparison?list(names,"and"):subject;
+  const detail=comparison&&about?" — "+about:"";
+  const coding=/\b(coding|debugging|development|javascript|app)\b/i.test(subject);
+  const hooks=comparison&&coding?[
+   `Comparing AI coding tools for your next project? Watch ${focus}${detail}.`,
+   `Working with AI-assisted code? See ${focus}${detail} in this video.`,
+   `Before choosing an AI coding assistant, watch this comparison: ${focus}${detail}.`
+  ]:[`Interested in ${focus}${detail}? Watch the video for a closer look.`,`Exploring ${focus}${detail}? Here is a video on that topic.`,`Looking for a video about ${focus}${detail}? Watch here.`];
+  return hooks.map(commentary=>({title:subject,commentary}));
+ }
  if(names.length>1&&names.every(n=>n.length<=30)&&/\b(coding|debugging|development|javascript|app)\b/i.test(subject)){
   const tools=list(names,"and");
   return [
