@@ -1,0 +1,20 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {selectDistribution} from "./distribution-selector.mjs";
+const now=Date.parse("2026-12-25T12:00:00Z");
+const account={id:"1",token_expires_at:"2027-01-01T00:00:00Z"};
+const policy={account_id:"1",expires_at:"2026-12-30T00:00:00Z",revoked_at:null};
+const base={accounts:[account],policy,platform:"YouTube",trackingReady:true,now};
+test("eligible authorized profile",()=>assert.equal(selectDistribution(base).selected.accountId,"1"));
+test("missing approval blocks selection",()=>assert.equal(selectDistribution({...base,policy:null}).selected,null));
+test("expired token blocks selection",()=>assert.equal(selectDistribution({...base,accounts:[{...account,token_expires_at:"2026-12-24"}]}).selected,null));
+test("revocation blocks selection",()=>assert.equal(selectDistribution({...base,policy:{...policy,revoked_at:"2026-12-24"}}).selected,null));
+test("missing tracking blocks selection",()=>assert.equal(selectDistribution({...base,trackingReady:false}).selected,null));
+test("unsupported platform blocks selection",()=>assert.equal(selectDistribution({...base,platform:"Facebook"}).selected,null));
+test("untracked and immature actions excluded",()=>{
+ const p={account_id:"1",status:"published",published_at:"2026-12-22T12:00:00Z",tracking_enabled:true,referral_48h:8};
+ const result=selectDistribution({...base,promotions:[p,{...p,tracking_enabled:false},{...p,published_at:"2026-12-25T00:00:00Z"}]});
+ assert.equal(result.selected.experiments,1);
+ assert.equal(result.selected.requestsPerExperiment,8);
+});
+test("no measurements are not zero performance",()=>assert.equal(selectDistribution(base).selected.requestsPerExperiment,null));
