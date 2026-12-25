@@ -34,6 +34,7 @@ export async function POST(request: Request) {
         WHERE p.status = 'approved'
           AND p.approved_at IS NOT NULL
           AND p.channel = 'LinkedIn'
+          AND (NOT p.acquisition_policy OR EXISTS (SELECT 1 FROM acquisition_policies ap WHERE ap.campaign_id=p.campaign_id AND ap.account_id=p.account_id AND ap.revoked_at IS NULL AND ap.expires_at>NOW() AND EXISTS(SELECT 1 FROM jsonb_array_elements(ap.variants) v WHERE v->>'title'=p.title AND v->>'commentary'=p.commentary)))
           AND p.scheduled_at <= NOW()
           AND a.token_expires_at > NOW()
           AND campaign.growth_state NOT IN ('paused','stopped','completed','goal_achieved')
