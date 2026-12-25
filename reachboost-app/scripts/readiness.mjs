@@ -6,7 +6,7 @@ const signed=n=>(n>0?"+":n<0?"−":"")+Math.abs(n).toLocaleString("en-GB");
 /** What is really working, judged from saved evidence. States: done, action (owner must do something), waiting (needs time or data). */
 export async function readiness(client,{env=process.env,publisherSeen=0,now=Date.now()}={}){
  const one=async(sql,args=[])=>(await client.query(sql,args)).rows[0];
- const migrated=(await one("SELECT count(*)::int AS n FROM schema_migrations WHERE filename IN ('012_multichannel_acquisition.sql','013_metadata_optimization.sql','014_follow_channel.sql')")).n===3;
+ const migrated=(await one("SELECT count(*)::int AS n FROM schema_migrations WHERE filename IN ('012_multichannel_acquisition.sql','013_metadata_optimization.sql','014_follow_channel.sql','015_published_date.sql')")).n===4;
  const checks=[{group:"Setup",label:"Database is up to date",state:migrated?"done":"action",detail:migrated?"All updates are applied.":"Run npm run db:migrate."}];
  if(!migrated)return checks;
  const add=(group,label,state,detail)=>checks.push({group,label,state,detail});

@@ -8,7 +8,7 @@ export async function latestVideos(channelId,{key=process.env.YOUTUBE_API_KEY,fe
  const response=await fetcher(url,{signal:AbortSignal.timeout(10000)});
  if(response.status===404)return []; // A channel without uploads.
  if(!response.ok)throw new Error("YouTube refused the video list ("+response.status+").");
- return ((await response.json()).items||[]).filter(i=>i.status?.privacyStatus==="public"&&/^[\w-]{11}$/.test(i.contentDetails?.videoId||"")&&i.snippet?.title).map(i=>({id:i.contentDetails.videoId,title:i.snippet.title.slice(0,300)}));
+ return ((await response.json()).items||[]).filter(i=>i.status?.privacyStatus==="public"&&/^[\w-]{11}$/.test(i.contentDetails?.videoId||"")&&i.snippet?.title).map(i=>({id:i.contentDetails.videoId,title:i.snippet.title.slice(0,300),publishedAt:Number.isFinite(Date.parse(i.contentDetails.videoPublishedAt))?i.contentDetails.videoPublishedAt:null}));
 }
 
 /** Checks one followed channel at most once an hour. Returns how many videos were added, or null when none was due. */
@@ -24,6 +24,7 @@ export async function followChannel(client,options={}){
    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[url]);
    const row=(await client.query("INSERT INTO campaigns(platform,post_url,topic) SELECT 'YouTube',$1,$2 WHERE NOT EXISTS(SELECT 1 FROM campaigns WHERE platform='YouTube' AND position($3 IN post_url)>0) RETURNING id",[url,video.title,video.id])).rows[0];
    if(row)added++;
+   if(video.publishedAt)await client.query("UPDATE campaigns SET published_at=$2 WHERE platform='YouTube' AND position($1 IN post_url)>0 AND published_at IS DISTINCT FROM $2::timestamptz",[video.id,video.publishedAt]);
    // Also starts measuring a video that was added by hand but never monitored.
    await client.query("INSERT INTO boost_jobs(campaign_id) SELECT id FROM campaigns WHERE platform='YouTube' AND position($1 IN post_url)>0 ORDER BY id LIMIT 1 ON CONFLICT DO NOTHING",[video.id]);
   }
