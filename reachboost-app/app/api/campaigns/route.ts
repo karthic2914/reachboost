@@ -11,7 +11,8 @@ export async function GET(request: Request) {
        ci.analysis_status, ci.opportunities AS discovered_opportunities,
        (SELECT COALESCE(json_agg(pa.status),'[]'::json) FROM promotion_actions pa WHERE pa.campaign_id=c.id) AS promotion_states,
        (SELECT count(*)::int FROM promotion_referrals r JOIN promotion_actions pa ON pa.id=r.action_id WHERE pa.campaign_id=c.id) AS tracked_clicks,
-       first_read.reading AS baseline_reading, last_read.reading AS latest_reading
+       first_read.reading AS baseline_reading, last_read.reading AS latest_reading,
+       (SELECT jsonb_build_object('startedAt',p.approved_at,'baselineViews',(SELECT a.views FROM analytics a WHERE a.campaign_id=c.id AND a.source='youtube' AND a.views IS NOT NULL AND a.recorded_at<=p.approved_at ORDER BY a.recorded_at DESC,a.id DESC LIMIT 1),'history',(SELECT COALESCE(jsonb_agg(h ORDER BY h."checkedAt"),'[]'::jsonb) FROM (SELECT a.recorded_at AS "checkedAt",a.views FROM analytics a WHERE a.campaign_id=c.id AND a.source='youtube' AND a.views IS NOT NULL AND a.recorded_at>=p.approved_at ORDER BY a.recorded_at DESC LIMIT 48) h)) FROM acquisition_policies p WHERE p.campaign_id=c.id) AS view_growth
       FROM campaigns c
       LEFT JOIN boost_jobs j ON j.campaign_id=c.id
       LEFT JOIN content_intelligence ci ON ci.campaign_id=c.id
