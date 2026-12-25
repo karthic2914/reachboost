@@ -4,6 +4,8 @@ import { pool } from "../../../lib/db";
 import { ownerToken, readOwnedVideo, sameSnippet } from "../../../lib/youtube-owner";
 import { loadMetadataPlan } from "../../../../scripts/metadata-cycle.mjs";
 import { nextStep } from "../../../../scripts/metadata-optimizer.mjs";
+import { suggestTitle } from "../../../../scripts/title-suggestion.mjs";
+import { publisherSeen } from "../../../lib/publisher-heartbeat";
 import { words } from "../../../../scripts/growth-intelligence.mjs";
 
 type Version = { title: string; description: string; tags: string[] };
@@ -36,7 +38,11 @@ export async function GET(request: Request) {
   try {
     const videoId = await videoOf(id);
     if (!videoId) return fail("This campaign has no YouTube video.", 404);
-    const [owner, loaded, stored] = await Promise.all([owned(videoId), loadMetadataPlan(pool, id), pool.query("SELECT metadata->'youtubeAnalytics' AS analytics,metadata->'optimization'->'priorities' AS priorities FROM content_intelligence WHERE campaign_id=$1", [id])]);
+    const [owner, loaded, stored, edits] = await Promise.all([owned(videoId), loadMetadataPlan(pool, id), pool.query("SELECT metadata->'youtubeAnalytics' AS analytics,metadata->'optimization'->'priorities' AS priorities FROM content_intelligence WHERE campaign_id=$1", [id]), pool.query(`SELECT a.status,a.last_error,a.original_snippet,a.proposed_snippet,a.applied_snippet,a.applied_at,
+      (SELECT views FROM analytics WHERE campaign_id=$1 AND source='youtube' AND recorded_at<=a.applied_at ORDER BY recorded_at DESC LIMIT 1) AS views_then,
+      (SELECT views FROM analytics WHERE campaign_id=$1 AND source='youtube' ORDER BY recorded_at DESC LIMIT 1) AS views_now
+      FROM youtube_metadata_actions a WHERE a.campaign_id=$1 AND a.plan_step IS NULL ORDER BY a.id DESC LIMIT 1`, [id])]);
+    const edit = edits.rows[0];
     const analytics = stored.rows[0]?.analytics ?? null;
     const title = new Set<string>(words(owner.current?.title ?? ""));
     const missing = ((stored.rows[0]?.priorities ?? []) as { phrase: string }[]).map(p => p.phrase).filter(p => p.length <= 40 && !(words(p) as string[]).every(w => title.has(w))).slice(0, 5);
@@ -44,7 +50,10 @@ export async function GET(request: Request) {
     const days: number[][] = analytics?.watch?.rows ?? [];
     const views = days.reduce((n, r) => n + Number(r[1]), 0);
     return NextResponse.json({
-      access: owner.status, current: owner.current ?? null, missing,
+      access: owner.status, current: owner.current ?? null, missing, publishing: Date.now() - publisherSeen() < 3 * 60000,
+      suggestion: owner.current ? suggestTitle(owner.current) : null,
+      // Undo is offered only while the video still shows this exact change.
+      edit: edit ? { status: edit.status, error: edit.last_error, appliedAt: edit.applied_at, title: edit.proposed_snippet.title, before: edit.original_snippet, gained: edit.views_then == null || edit.views_now == null ? null : Number(edit.views_now) - Number(edit.views_then), live: edit.status === "applied" && !!owner.current && sameSnippet(owner.current, edit.applied_snippet ?? edit.proposed_snippet) } : null,
       searchTerms: ((analytics?.searchTerms ?? []) as [string, number][]).slice(0, 5).map(([term, views]) => ({ term, views: Number(views), inTitle: (words(term) as string[]).every(w => title.has(w)) })), suggestedBy: ((analytics?.suggestedBy ?? []) as { id: string; title: string; views: number }[]).slice(0, 5),
       analytics: analytics && { status: analytics.status, checkedAt: analytics.checkedAt, from: analytics.startDate, to: analytics.endDate, sources: (analytics.traffic?.rows ?? []).map((r: unknown[]) => ({ type: r[0], views: Number(r[1]) })).sort((a: { views: number }, b: { views: number }) => b.views - a.views).slice(0, 6), search: total("YT_SEARCH"), suggested: total("RELATED_VIDEO"), views, averageSeconds: views ? Math.round(days.reduce((n, r) => n + Number(r[1]) * Number(r[3]), 0) / views) : null, halfway: (() => { const row = (analytics.retention?.rows ?? []).find((r: number[]) => Number(r[0]) >= 0.5); return row ? Math.round(Number(row[1]) * 100) : null; })(), averagePercent: views ? Math.round(days.reduce((n, r) => n + Number(r[1]) * Number(r[4]), 0) / views) : null },
       plan: loaded && { status: loaded.plan.status, days: loaded.plan.days, original: loaded.plan.original_snippet.title, titles: loaded.plan.variants.map((v: Version) => v.title), result: loaded.plan.result, next: loaded.plan.status === "running" ? nextStep(loaded) : null, changed: !!owner.current && !sameSnippet(owner.current, loaded.plan.original_snippet) },
@@ -76,6 +85,28 @@ export async function POST(request: Request) {
     await pool.query("INSERT INTO boost_jobs(campaign_id) VALUES($1) ON CONFLICT(campaign_id) DO UPDATE SET state='queued',next_run=NOW(),updated_at=NOW()", [body.campaignId]);
     return NextResponse.json({ started: true }, { status: 201 });
   } catch { return fail("The test could not be started. Run the database migration.", 503); }
+}
+
+/** Queues one exact, approved change. The publishing worker checks the video again before applying it. */
+export async function PUT(request: Request) {
+  if (!authorized(request)) return fail("Sign in to your workspace first.", 401);
+  const body = await request.json().catch(() => null), version = body?.version as Version;
+  if (body?.approved !== true || !isId(body.campaignId) || !version) return fail("Approve the change first.", 400);
+  const invalid = problem(version);
+  if (invalid) return fail(invalid, 400);
+  try {
+    const videoId = await videoOf(body.campaignId);
+    if (!videoId) return fail("This campaign has no YouTube video.", 404);
+    const owner = await owned(videoId);
+    if (owner.status !== "ready") return fail("Connect the channel that owns this video in Settings.", 409);
+    if (!body.original || !sameSnippet(body.original, owner.current)) return fail("The video changed on YouTube since you opened this page. Refresh and check it again.", 409);
+    const clean = { ...owner.current, title: version.title.trim(), description: version.description, tags: version.tags.map(t => t.trim()) };
+    if (sameSnippet(clean, owner.current)) return fail("Nothing has changed yet.", 400);
+    const saved = await pool.query(`INSERT INTO youtube_metadata_actions(video_id,channel_id,campaign_id,original_snippet,proposed_snippet) SELECT $1,$2,$3,$4::jsonb,$5::jsonb
+      WHERE NOT EXISTS(SELECT 1 FROM youtube_metadata_plans WHERE campaign_id=$3 AND status='running') ON CONFLICT DO NOTHING`, [videoId, owner.channelId, body.campaignId, JSON.stringify(owner.current), JSON.stringify(clean)]);
+    if (!saved.rowCount) return fail("A title test or another change is in progress for this video.", 409);
+    return NextResponse.json({ queued: true }, { status: 201 });
+  } catch { return fail("The change could not be saved. Try again.", 503); }
 }
 
 /** Stops the test. With restore=1 the original text is put back. */
