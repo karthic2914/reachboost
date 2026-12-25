@@ -22,6 +22,18 @@ export function viewGrowthDiagnosis(watch){
   recommendation:averagePercentage<10?"review_opening_and_title_content_alignment":"review_search_and_suggested_discovery",
   automaticEdit:false,causalAttribution:false};
 }
+
+export function organicGrowthPlan({traffic,watch,searchTerms,suggestedBy,engagement}={}){
+ const diagnosis=viewGrowthDiagnosis(watch);
+ const source=type=>{const v=traffic?.rows?.find(r=>r[0]===type)?.[1];return v==null||v===""||!Number.isFinite(Number(v))?null:Number(v);};
+ const actions=[];
+ if(diagnosis.averagePercentage!=null&&diagnosis.averagePercentage<10)actions.push({priority:1,action:"opening_review",requiresCreator:true});
+ if(searchTerms?.length)actions.push({priority:2,action:"search_alignment",evidence:searchTerms.slice(0,5),requiresExactApproval:true});
+ if(suggestedBy?.length)actions.push({priority:3,action:"suggested_audience_alignment",evidence:suggestedBy.slice(0,5),requiresExactApproval:true});
+ actions.push({priority:4,action:"thumbnail_review",requiresCreator:true});
+ return {discovery:{search:source("YT_SEARCH"),suggested:source("RELATED_VIDEO"),browse:source("SUBSCRIBER")},diagnosis,engagement:engagement?.status==="reported"?engagement.rows:null,actions,impressions:null,ctr:null,automaticRecommendationControl:false,causalAttribution:false};
+}
+
 export async function collectOwnerAnalytics({client,channelId,videoId,fetcher=fetch,env=process.env,now=Date.now()}){
  const checkedAt=new Date(now).toISOString();
  try{
@@ -49,7 +61,8 @@ export async function collectOwnerAnalytics({client,channelId,videoId,fetcher=fe
    return rows.filter(row=>names.get(row[0])).map(row=>({id:row[0],title:names.get(row[0]),views:Number(row[1])}));
   }catch{return [];}
  }
- const [traffic,watch,retention,searchTerms,suggestedBy]=await Promise.all([report("insightTrafficSourceType","views,estimatedMinutesWatched"),report("day","views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage"),report("elapsedVideoTimeRatio","audienceWatchRatio,relativeRetentionPerformance"),report("insightTrafficSourceDetail","views","YT_SEARCH"),report("insightTrafficSourceDetail","views","RELATED_VIDEO")]);
- return {checkedAt,startDate,endDate,status:[traffic,watch,retention].every(r=>r.status==="reported")?"reported":[traffic,watch,retention].some(r=>r.status==="reported")?"partial":"unavailable",traffic,watch,retention,searchTerms:searchTerms.rows,suggestedBy:await titles(suggestedBy.rows),strategy:strategyFromTraffic(traffic),viewGrowthDiagnosis:viewGrowthDiagnosis(watch)};
+ const [traffic,watch,retention,searchTerms,suggestedBy,engagement]=await Promise.all([report("insightTrafficSourceType","views,estimatedMinutesWatched"),report("day","views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage"),report("elapsedVideoTimeRatio","audienceWatchRatio,relativeRetentionPerformance"),report("insightTrafficSourceDetail","views","YT_SEARCH"),report("insightTrafficSourceDetail","views","RELATED_VIDEO"),report("day","likes,comments,subscribersGained,subscribersLost")]);
+ const suggestedTitles=await titles(suggestedBy.rows);
+ return {checkedAt,startDate,endDate,status:[traffic,watch,retention].every(r=>r.status==="reported")?"reported":[traffic,watch,retention].some(r=>r.status==="reported")?"partial":"unavailable",traffic,watch,retention,searchTerms:searchTerms.rows,suggestedBy:suggestedTitles,organicGrowth:organicGrowthPlan({traffic,watch,searchTerms:searchTerms.rows,suggestedBy:suggestedTitles,engagement}),strategy:strategyFromTraffic(traffic),viewGrowthDiagnosis:viewGrowthDiagnosis(watch)};
  }catch{return {checkedAt,status:"unavailable"};}
 }
