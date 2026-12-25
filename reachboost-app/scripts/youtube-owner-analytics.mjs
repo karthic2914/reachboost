@@ -1,9 +1,26 @@
 import {createDecipheriv} from "node:crypto";
 export function strategyFromTraffic(traffic){
  if(traffic?.status!=="reported")return {action:"await_measurement",searchViews:null,suggestedViews:null};
- const read=type=>{const row=traffic.rows?.find(r=>r[0]===type);return row&&Number.isFinite(Number(row[1]))?Number(row[1]):null;};
+ const read=type=>{const row=traffic.rows?.find(r=>r[0]===type);return row&&row[1]!==null&&row[1]!==""&&Number.isFinite(Number(row[1]))&&Number(row[1])>=0?Number(row[1]):null;};
  const searchViews=read("YT_SEARCH"),suggestedViews=read("RELATED_VIDEO");
  return {searchViews,suggestedViews,action:searchViews===null||suggestedViews===null?"insufficient_source_data":searchViews<suggestedViews?"search_alignment_review":suggestedViews<searchViews?"related_audience_review":"no_preferred_change",requiresExactApproval:true,causalAttribution:false};
+}
+// Weight daily retention by actual views, rather than averaging daily percentages.
+export function viewGrowthDiagnosis(watch){
+ if(watch?.status!=="reported")return {status:"await_measurement"};
+ const rows=Array.isArray(watch.rows)?watch.rows:[];
+ let views=0,seconds=0,percent=0,measured=0;
+ for(const row of rows){
+  if([row[1],row[3],row[4]].some(v=>v==null||v===""))continue;
+  const [n,d,p]=[row[1],row[3],row[4]].map(Number);
+  if(![n,d,p].every(Number.isFinite)||n<=0||d<0||p<0)continue;
+  views+=n;seconds+=n*d;percent+=n*p;measured++;
+ }
+ if(!views)return {status:"insufficient_data",views:0};
+ const averageSeconds=seconds/views,averagePercentage=percent/views;
+ return {status:views<100?"small_sample":"measured",views,measuredDays:measured,averageSeconds,averagePercentage,
+  recommendation:averagePercentage<10?"review_opening_and_title_content_alignment":"review_search_and_suggested_discovery",
+  automaticEdit:false,causalAttribution:false};
 }
 export async function collectOwnerAnalytics({client,channelId,videoId,fetcher=fetch,env=process.env,now=Date.now()}){
  const checkedAt=new Date(now).toISOString();
@@ -33,6 +50,6 @@ export async function collectOwnerAnalytics({client,channelId,videoId,fetcher=fe
   }catch{return [];}
  }
  const [traffic,watch,retention,searchTerms,suggestedBy]=await Promise.all([report("insightTrafficSourceType","views,estimatedMinutesWatched"),report("day","views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage"),report("elapsedVideoTimeRatio","audienceWatchRatio,relativeRetentionPerformance"),report("insightTrafficSourceDetail","views","YT_SEARCH"),report("insightTrafficSourceDetail","views","RELATED_VIDEO")]);
- return {checkedAt,startDate,endDate,status:[traffic,watch,retention].every(r=>r.status==="reported")?"reported":[traffic,watch,retention].some(r=>r.status==="reported")?"partial":"unavailable",traffic,watch,retention,searchTerms:searchTerms.rows,suggestedBy:await titles(suggestedBy.rows),strategy:strategyFromTraffic(traffic)};
+ return {checkedAt,startDate,endDate,status:[traffic,watch,retention].every(r=>r.status==="reported")?"reported":[traffic,watch,retention].some(r=>r.status==="reported")?"partial":"unavailable",traffic,watch,retention,searchTerms:searchTerms.rows,suggestedBy:await titles(suggestedBy.rows),strategy:strategyFromTraffic(traffic),viewGrowthDiagnosis:viewGrowthDiagnosis(watch)};
  }catch{return {checkedAt,status:"unavailable"};}
 }
