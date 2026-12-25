@@ -34,6 +34,11 @@
 .message div { display: flex; justify-content: space-between; align-items: center; min-height: 30px; font-size: .82rem; font-weight: 400; color: #56635b; }
 .days { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-size: .9rem; font-weight: 600; }
 .days select { width: auto; }
+.drafts { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 10px; }
+.drafts li { max-width: 70ch; padding: 14px 16px; border-radius: 10px; background: #f4f6f1; white-space: pre-line; overflow-wrap: anywhere; }
+.go { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.more > summary { padding: 10px 2px; font-weight: 600; color: #14543f; cursor: pointer; }
+.more[open] > summary { margin-bottom: 4px; }
 .approve { display: flex; gap: 10px; margin-bottom: 14px; }
 .approve input, .choices input { flex-shrink: 0; }
 
