@@ -4,8 +4,10 @@ cd "$(dirname "$0")/.."
 umask 077
 state="$PWD/.reachboost-runtime"
 mkdir -p "$state"
-exec 9>"$state/lock"
-flock -n 9 || { echo "Another startup operation is running"; exit 1; }
+if [[ "${1:-status}" != status ]]; then
+  exec 9>"$state/lock"
+  flock -n 9 || { echo "Another startup operation is running"; exit 1; }
+fi
 alive(){ [[ -f "$state/$1.pid" ]] && read -r pid born < "$state/$1.pid" && [[ "$(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null || true)" == "$born" ]] && kill -0 "$pid" 2>/dev/null; }
 launch(){ local name="$1"; shift; setsid "$@" 9>&- </dev/null >"$state/$name.log" 2>&1 & local pid=$!; echo "$pid $(awk '{print $22}' "/proc/$pid/stat")" >"$state/$name.pid"; }
 stop(){ for name in promotion boost app tunnel; do if alive "$name"; then kill -- "-$pid" 2>/dev/null || true; fi; rm -f "$state/$name.pid"; done; }
@@ -15,7 +17,7 @@ start(){
  if pgrep -f '[n]ext-server|[s]cripts/boost-worker.mjs|[s]cripts/promotion-worker.mjs' >/dev/null; then echo "Stop existing manually started ReachBoost processes first."; return 1; fi
  [[ -f .env.local ]] || { echo "Missing .env.local"; return 1; }
  command -v railway >/dev/null
- if ! ssh-add -l >/dev/null 2>&1; then eval "$(ssh-agent -s)" >/dev/null; ssh-add ~/.ssh/id_ed25519; fi
+ if ! ssh-add -l >/dev/null 2>&1; then eval "$(ssh-agent -s 9>&-)" >/dev/null; ssh-add ~/.ssh/id_ed25519 9>&-; fi
  trap 'stop' ERR
  launch tunnel railway connect Postgres --tunnel-only
  local port=""
