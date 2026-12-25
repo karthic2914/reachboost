@@ -2,6 +2,7 @@ import pg from "pg";
 import {collectOwnerAnalytics} from "./youtube-owner-analytics.mjs";
 import {runDistribution,updateClickGoals} from "./distribution-cycle.mjs";
 import {runMetadataPlan} from "./metadata-cycle.mjs";
+import {followChannel} from "./channel-follow.mjs";
 import {planAcquisition} from "./acquisition-planner.mjs";
 import {generatePromotion} from "./promotion-generator.mjs";
 import {youtubeAudience} from "./youtube-audience.mjs";
@@ -51,7 +52,9 @@ async function tick() {
         // Sample public API search results, not personalized YouTube rankings.
         const prior = await client.query("SELECT metadata->'searchVisibility' AS sample,metadata->'youtubeAudience' AS audience,metadata->'youtubeAnalytics' AS owner_analytics FROM content_intelligence WHERE campaign_id=$1",[job.campaign_id]);
         let searchVisibility = prior.rows[0]?.sample || null;
-        if (!searchVisibility || Date.now()-Date.parse(searchVisibility.checkedAt)>=86400000 || !searchVisibility.samples?.some(s=>Array.isArray(s.relatedVideos))) {
+        // Each search sample uses a lot of the daily YouTube allowance, so only the 20 newest videos are sampled.
+        const newer=Number((await client.query("SELECT count(*) AS n FROM campaigns WHERE platform='YouTube' AND id>$1",[job.campaign_id])).rows[0].n);
+        if (newer<20 && (!searchVisibility || Date.now()-Date.parse(searchVisibility.checkedAt)>=86400000 || !searchVisibility.samples?.some(s=>Array.isArray(s.relatedVideos)))) {
           const queries=(priorOptimization?.nextQueries||intelligence.queries).filter(q=>intelligence.ranked.some(k=>k.phrase===q)).slice(0,3);
           const samples=[];
           for(const query of queries) {
@@ -70,7 +73,7 @@ async function tick() {
         let platformAudience=prior.rows[0]?.audience||null;
         if(!platformAudience||Date.now()-Date.parse(platformAudience.checkedAt)>=86400000){platformAudience=await youtubeAudience({videoId:id,visibility:searchVisibility,keywords:intelligence.ranked,key:process.env.YOUTUBE_API_KEY});}
         let youtubeAnalytics=prior.rows[0]?.owner_analytics||null;
-        if(!youtubeAnalytics||!Number.isFinite(Date.parse(youtubeAnalytics.checkedAt))||Date.now()-Date.parse(youtubeAnalytics.checkedAt)>=(["reported","partial"].includes(youtubeAnalytics.status)?86400000:0)){youtubeAnalytics=await collectOwnerAnalytics({client,channelId:snippet.channelId,videoId:id});}
+        if(!youtubeAnalytics||!Number.isFinite(Date.parse(youtubeAnalytics.checkedAt))||Date.now()-Date.parse(youtubeAnalytics.checkedAt)>=([youtubeAnalytics.traffic,youtubeAnalytics.watch,youtubeAnalytics.retention].some(r=>r?.status==="reported")?86400000:0)){youtubeAnalytics=await collectOwnerAnalytics({client,channelId:snippet.channelId,videoId:id});}
         const sampled = searchVisibility?.samples?.filter(x=>x.status==="sampled") || [];
         const recommendations = [];
         if (!snippet.description?.trim()) recommendations.push({type:"description",reason:"Video description is empty",action:"Add an accurate summary of the video and its intended audience."});
@@ -111,7 +114,12 @@ async function tick() {
 let stopping=false;
 process.on("SIGTERM",()=>{stopping=true;});
 process.on("SIGINT",()=>{stopping=true;});
+async function follow() {
+  const client = await pool.connect();
+  try { await followChannel(client); } finally { client.release(); }
+}
 while (!stopping) {
+  try { await follow(); } catch { console.error("Boost worker: the followed channel could not be checked; retrying."); }
   try { await tick(); } catch { console.error("Boost worker: database or processing unavailable; retrying."); }
   if (!stopping) await new Promise(resolve=>setTimeout(resolve,15000));
 }

@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   if (!authorized(request)) return denied();
   try {
     const accounts = (await pool.query("SELECT id,channel,handle,service_url,connected_at FROM channel_accounts WHERE disabled_at IS NULL ORDER BY channel,handle")).rows;
-    const youtube = (await pool.query("SELECT channel_title FROM youtube_accounts ORDER BY channel_title")).rows;
+    const youtube = (await pool.query("SELECT channel_id,channel_title,follow,followed_at,follow_error FROM youtube_accounts ORDER BY channel_title")).rows;
     return NextResponse.json({ accounts, youtube }, { headers: { "Cache-Control": "no-store" } });
   } catch { return NextResponse.json({ error: "Connections are unavailable. Run the database migration." }, { status: 503 }); }
 }
@@ -31,6 +31,16 @@ export async function POST(request: Request) {
       ON CONFLICT(channel,service_url,handle) DO UPDATE SET encrypted_secret=EXCLUDED.encrypted_secret,connected_at=NOW(),disabled_at=NULL RETURNING id,channel,handle,service_url`, [channel, account.handle, account.service, encryptToken(secret)])).rows[0];
     return NextResponse.json(row, { status: 201 });
   } catch { return NextResponse.json({ error: "The account could not be saved. Check the encryption key and the database migration." }, { status: 503 }); }
+}
+/** Follows a connected YouTube channel, or stops following it. */
+export async function PATCH(request: Request) {
+  if (!authorized(request)) return denied();
+  const body = await request.json().catch(() => null);
+  if (typeof body?.channelId !== "string" || typeof body.follow !== "boolean") return NextResponse.json({ error: "Unknown channel." }, { status: 400 });
+  try {
+    const result = await pool.query("UPDATE youtube_accounts SET follow=$2,followed_at=NULL,follow_error=NULL WHERE channel_id=$1", [body.channelId, body.follow]);
+    return result.rowCount ? NextResponse.json({ follow: body.follow }) : NextResponse.json({ error: "Connect this channel first." }, { status: 404 });
+  } catch { return NextResponse.json({ error: "This could not be saved. Run the database migration." }, { status: 503 }); }
 }
 /** Forgets the stored access and stops queued posts. Past results are kept. */
 export async function DELETE(request: Request) {

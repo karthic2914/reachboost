@@ -24,6 +24,6 @@ export async function collectOwnerAnalytics({client,channelId,videoId,fetcher=fe
  const endDate=new Date(now-3*86400000).toISOString().slice(0,10),startDate=new Date(now-30*86400000).toISOString().slice(0,10);
  async function report(dimensions,metrics){try{const q=new URLSearchParams({ids:"channel==MINE",startDate,endDate,filters:"video=="+videoId,dimensions,metrics});const r=await fetcher("https://youtubeanalytics.googleapis.com/v2/reports?"+q,{headers,signal:AbortSignal.timeout(15000)});if(!r.ok)return {status:"unavailable",httpStatus:r.status,rows:null};const j=await r.json();return {status:"reported",columns:j.columnHeaders||[],rows:j.rows||[]};}catch{return {status:"unavailable",rows:null};}}
  const [traffic,watch,retention]=await Promise.all([report("insightTrafficSourceType","views,estimatedMinutesWatched"),report("day","views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage"),report("elapsedVideoTimeRatio","audienceWatchRatio,relativeRetentionPerformance")]);
- return {checkedAt,startDate,endDate,status:[traffic,watch,retention].every(r=>r.status==="reported")?"reported":"partial",traffic,watch,retention,strategy:strategyFromTraffic(traffic)};
+ return {checkedAt,startDate,endDate,status:[traffic,watch,retention].every(r=>r.status==="reported")?"reported":[traffic,watch,retention].some(r=>r.status==="reported")?"partial":"unavailable",traffic,watch,retention,strategy:strategyFromTraffic(traffic)};
  }catch{return {checkedAt,status:"unavailable"};}
 }

@@ -6,12 +6,12 @@ const signed=n=>(n>0?"+":n<0?"−":"")+Math.abs(n).toLocaleString("en-GB");
 /** What is really working, judged from saved evidence. States: done, action (owner must do something), waiting (needs time or data). */
 export async function readiness(client,{env=process.env,publisherSeen=0,now=Date.now()}={}){
  const one=async(sql,args=[])=>(await client.query(sql,args)).rows[0];
- const migrated=(await one("SELECT count(*)::int AS n FROM schema_migrations WHERE filename IN ('012_multichannel_acquisition.sql','013_metadata_optimization.sql')")).n===2;
- const checks=[{group:"Setup",label:"Database is up to date",state:migrated?"done":"action",detail:migrated?"Updates 012 and 013 are applied.":"Run npm run db:migrate."}];
+ const migrated=(await one("SELECT count(*)::int AS n FROM schema_migrations WHERE filename IN ('012_multichannel_acquisition.sql','013_metadata_optimization.sql','014_follow_channel.sql')")).n===3;
+ const checks=[{group:"Setup",label:"Database is up to date",state:migrated?"done":"action",detail:migrated?"All updates are applied.":"Run npm run db:migrate."}];
  if(!migrated)return checks;
  const add=(group,label,state,detail)=>checks.push({group,label,state,detail});
  const s=await one(`SELECT (SELECT max(updated_at) FROM boost_jobs WHERE state='monitoring') AS worker,(SELECT count(*)::int FROM boost_jobs WHERE state<>'paused') AS jobs,
-  (SELECT count(*)::int FROM campaigns WHERE platform='YouTube') AS videos,(SELECT count(*)::int FROM youtube_accounts) AS channels,
+  (SELECT count(*)::int FROM campaigns WHERE platform='YouTube') AS videos,(SELECT count(*)::int FROM youtube_accounts) AS channels,(SELECT count(*)::int FROM youtube_accounts WHERE follow) AS followed,
   (SELECT count(*)::int FROM linkedin_accounts WHERE token_expires_at>NOW())+(SELECT count(*)::int FROM channel_accounts WHERE disabled_at IS NULL) AS accounts,
   (SELECT count(*)::int FROM acquisition_policies WHERE revoked_at IS NULL AND expires_at>NOW()) AS plans,
   (SELECT count(*)::int FROM promotion_actions WHERE status='published' AND acquisition_policy) AS automatic,
@@ -33,9 +33,10 @@ export async function readiness(client,{env=process.env,publisherSeen=0,now=Date
 
  add("YouTube","Google sign-in is configured",oauth?"done":"action",oauth?"Client ID, secret and redirect address are set.":"Add YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET and YOUTUBE_REDIRECT_URI.");
  add("YouTube","Channel is connected",s.channels?"done":"action",s.channels?plural(s.channels,"channel")+" connected.":"Connect YouTube below.");
- const problems={reauthorization_required:"Google access has expired. Reconnect YouTube.",ownership_unverified:"The connected channel does not own the video.",configuration_required:"The background worker is missing the Google settings.",authorization_required:"Connect YouTube below."};
+ add("YouTube","New videos are picked up",s.followed?"done":s.channels?"action":"waiting",s.followed?"Your latest and new public videos are added automatically.":s.channels?"Click Follow my channel in Smart Boost.":"Needs a connected channel.");
+ const problems={reauthorization_required:"Google access has expired. Reconnect YouTube.",ownership_unverified:"The connected channel does not own the video.",configuration_required:"The background worker is missing the Google settings."};
  const reported=r=>r?.status==="reported",rows=analytics?.traffic?.rows||[],from=type=>rows.find(r=>r[0]===type)?.[1];
- const absent=!s.channels?["waiting","Needs a connected channel."]:!s.videos?["waiting","Add a YouTube video first."]:problems[analytics?.status]?["action",problems[analytics.status]]:!analytics?["waiting","Arrives after the next background run."]:["action","YouTube refused the request. Check that YouTube Analytics API is enabled."];
+ const absent=!s.channels?["waiting","Needs a connected channel."]:!s.videos?["waiting","Add a YouTube video first."]:problems[analytics?.status]?["action",problems[analytics.status]]:!analytics||analytics.status==="authorization_required"?["waiting","You are connected. The numbers arrive after the next background run, within a few minutes."]:["action","YouTube refused the request. Check that YouTube Analytics API is enabled."];
  add("YouTube","Search and suggested traffic",...(!reported(analytics?.traffic)?absent:rows.length?["done",`Search: ${plural(from("YT_SEARCH")??0,"view")}. Suggested: ${plural(from("RELATED_VIDEO")??0,"view")}.`]:["waiting","Access works. YouTube shows no sources until the video has more views."]));
  add("YouTube","Watch time and retention",...(!reported(analytics?.retention)||!reported(analytics?.watch)?absent:analytics.retention.rows.length?["done","Watch time and the retention curve are collected."]:["waiting","Access works. YouTube shows no retention until the video has more views."]));
  add("YouTube","Title, description and tag tests",s.title_test==="running"||s.title_test==="finished"?"done":s.title_test==="needs_review"?"action":"waiting",{running:"A test is running.",finished:"A test has finished.",needs_review:"The last test needs your attention in Smart Boost.",stopped:"The last test was stopped."}[s.title_test]||"Approve a test in Smart Boost when you are ready.");
