@@ -1,7 +1,7 @@
 import {NextRequest,NextResponse} from "next/server";
 import {cookieName,validSession} from "../../../lib/workspace-session";
 import {pool} from "../../../lib/db";
-import {ownerToken,readOwnedVideo} from "../../../lib/youtube-owner";
+import {ownerToken,readOwnedVideo,sameSnippet} from "../../../lib/youtube-owner";
 function allowed(r:NextRequest){return validSession(r.cookies.get(cookieName)?.value);}
 export async function GET(r:NextRequest){
  if(!allowed(r))return NextResponse.json({error:"Unauthorized"},{status:401});
@@ -14,7 +14,7 @@ export async function POST(r:NextRequest){
  if(typeof videoId!=="string"||!/^[\w-]{11}$/.test(videoId)||typeof channelId!=="string"||!/^UC[\w-]{22}$/.test(channelId))return NextResponse.json({error:"Invalid video or channel"},{status:400});
  const token=await ownerToken(channelId);const current=await readOwnedVideo(videoId,channelId,token);
  if(approved!==true)return NextResponse.json({current,approvalRequired:true});
- if(!original||JSON.stringify(original)!==JSON.stringify(current))return NextResponse.json({error:"Review current metadata again",current},{status:409});
+ if(!original||!sameSnippet(original,current))return NextResponse.json({error:"Review current metadata again",current},{status:409});
  if(typeof title!=="string"||!title.trim()||title.length>100||/[<>]/.test(title)||typeof description!=="string"||Buffer.byteLength(description)>5000||/[<>]/.test(description)||!Array.isArray(tags)||tags.some(t=>typeof t!=="string"||!t.trim()||/[<>]/.test(t))||tags.join(",").length>450)return NextResponse.json({error:"Invalid metadata"},{status:400});
  const proposed={...current,title:title.trim(),description,tags};
  const result=await pool.query("INSERT INTO youtube_metadata_actions(video_id,channel_id,original_snippet,proposed_snippet) VALUES($1,$2,$3::jsonb,$4::jsonb) RETURNING id,status",[videoId,channelId,JSON.stringify(current),JSON.stringify(proposed)]);

@@ -1,6 +1,7 @@
 import pg from "pg";
 import {collectOwnerAnalytics} from "./youtube-owner-analytics.mjs";
 import {runDistribution,updateClickGoals} from "./distribution-cycle.mjs";
+import {runMetadataPlan} from "./metadata-cycle.mjs";
 import {planAcquisition} from "./acquisition-planner.mjs";
 import {generatePromotion} from "./promotion-generator.mjs";
 import {youtubeAudience} from "./youtube-audience.mjs";
@@ -69,7 +70,7 @@ async function tick() {
         let platformAudience=prior.rows[0]?.audience||null;
         if(!platformAudience||Date.now()-Date.parse(platformAudience.checkedAt)>=86400000){platformAudience=await youtubeAudience({videoId:id,visibility:searchVisibility,keywords:intelligence.ranked,key:process.env.YOUTUBE_API_KEY});}
         let youtubeAnalytics=prior.rows[0]?.owner_analytics||null;
-        if(!youtubeAnalytics||!Number.isFinite(Date.parse(youtubeAnalytics.checkedAt))||Date.now()-Date.parse(youtubeAnalytics.checkedAt)>=86400000){youtubeAnalytics=await collectOwnerAnalytics({client,channelId:snippet.channelId,videoId:id});}
+        if(!youtubeAnalytics||!Number.isFinite(Date.parse(youtubeAnalytics.checkedAt))||Date.now()-Date.parse(youtubeAnalytics.checkedAt)>=(["reported","partial"].includes(youtubeAnalytics.status)?86400000:0)){youtubeAnalytics=await collectOwnerAnalytics({client,channelId:snippet.channelId,videoId:id});}
         const sampled = searchVisibility?.samples?.filter(x=>x.status==="sampled") || [];
         const recommendations = [];
         if (!snippet.description?.trim()) recommendations.push({type:"description",reason:"Video description is empty",action:"Add an accurate summary of the video and its intended audience."});
@@ -102,6 +103,7 @@ async function tick() {
     }
     // Only exact messages explicitly preapproved in an active policy may be scheduled.
     await runDistribution(client,job.campaign_id);
+    if(job.platform==="YouTube")await runMetadataPlan(client,job.campaign_id);
     await client.query("UPDATE boost_jobs SET state='monitoring',next_run=NOW()+interval '1 hour',last_error=$2,updated_at=NOW() WHERE id=$1",[job.id,error]);
     await client.query("COMMIT");
   } catch { await client.query("ROLLBACK"); throw new Error("Worker transaction failed"); } finally {client.release();}

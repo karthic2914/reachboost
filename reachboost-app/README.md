@@ -54,3 +54,14 @@ Rules the engine follows:
 - A place is dropped after two posts without clicks, or when it gets less than a quarter of the clicks per post of a place with at least 10 clicks.
 - A post with an unclear outcome is never repeated until you confirm whether it is live.
 - Community posts are always made by you. ReachBoost only creates and measures the link.
+
+## YouTube channel access
+
+Traffic sources, watch time and title tests need the channel owner's permission.
+
+1. In Google Cloud, enable **YouTube Data API v3** and **YouTube Analytics API**.
+2. Create an OAuth client of type **Web application**. Its redirect address is `<your address>/api/auth/youtube/callback`.
+3. Set `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` and `YOUTUBE_REDIRECT_URI` in `.env.local`, then restart.
+4. Connect the channel under Settings.
+
+Title tests are applied by the promotion worker (`npm run reachboost:publish`). Titles run one after another for equal periods. A new title is kept only when it clearly beats the original on views, with at least 30 views to compare; otherwise the original is restored. A promotion published during the test makes the result inconclusive.

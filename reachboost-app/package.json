@@ -13,6 +13,7 @@
     "reachboost:start": "bash scripts/reachboost.sh start",
     "reachboost:stop": "bash scripts/reachboost.sh stop",
     "reachboost:restart": "bash scripts/reachboost.sh restart",
+    "reachboost:publish": "bash scripts/reachboost.sh publish",
     "reachboost:status": "bash scripts/reachboost.sh status"
   },
   "dependencies": {

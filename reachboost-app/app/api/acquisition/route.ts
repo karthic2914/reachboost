@@ -18,7 +18,7 @@ export async function GET(request: Request) {
   try {
     const loaded = await loadDistribution(pool, id);
     if (!loaded) return fail("Campaign not found.", 404);
-    const info = (await pool.query("SELECT c.topic,c.content_title,ci.metadata->'acquisition'->'nextAction'->>'angle' AS angle,(SELECT row_to_json(g) FROM campaign_goals g WHERE g.campaign_id=c.id AND g.metric='clicks') AS click_goal FROM campaigns c LEFT JOIN content_intelligence ci ON ci.campaign_id=c.id WHERE c.id=$1", [id])).rows[0];
+    const info = (await pool.query("SELECT c.topic,c.content_title,(SELECT row_to_json(g) FROM campaign_goals g WHERE g.campaign_id=c.id AND g.metric='clicks') AS click_goal FROM campaigns c WHERE c.id=$1", [id])).rows[0];
     const base = trackingBase();
     const labels = new Map(loaded.accounts.map((a: AccountRow) => [a.channel + ":" + a.id, a.label]));
     const policy = loaded.policy;
@@ -31,7 +31,7 @@ export async function GET(request: Request) {
       destinations: loaded.distribution.candidates.filter(c => c.active || c.experiments).map(c => ({ key: c.key, channel: c.channel, accountId: c.accountId, label: labels.get(c.key) || c.channel, active: c.active, approved: c.approved, verdict: c.verdict, reason: c.reason })),
       sources: loaded.effectiveness.sources,
       promotions: loaded.promotions.map((p: PromotionRow) => ({ id: String(p.id), channel: p.channel, key: p.channel === "Community" ? "Community:" + p.place_name.toLowerCase() : p.channel + ":" + (p.channel_account_id ?? p.account_id), label: p.place_name || labels.get(p.channel + ":" + (p.channel_account_id ?? p.account_id)) || p.channel, placeUrl: p.place_url, link: base && p.tracking_enabled ? new URL("/r/" + p.slug, base).href : null, status: p.status, error: p.last_error, message: p.commentary, publishedAt: p.published_at, postId: p.external_post_id, clicks: Number(p.clicks), tracked: p.tracking_enabled })),
-      drafts: promotionVariants({ title: info.content_title, topic: info.topic, angle: info.angle }).map(v => v.commentary),
+      drafts: promotionVariants({ title: info.content_title, topic: info.topic }).map(v => v.commentary),
     }, { headers: { "Cache-Control": "no-store" } });
   } catch { return fail("Results are unavailable. Run the database migration.", 503); }
 }
