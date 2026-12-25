@@ -1,13 +1,7 @@
 import { NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
 import { pool } from "../../lib/db";
-
-function authorized(request: Request) {
-  const token = process.env.REACHBOOST_ADMIN_TOKEN;
-  const actual = Buffer.from(request.headers.get("authorization") || "");
-  const expected = Buffer.from("Bearer " + token);
-  return !!token && actual.length === expected.length && timingSafeEqual(actual, expected);
-}
+import { authorized } from "../../lib/api-auth";
+import { contentUrl } from "../../lib/content-url";
 
 export async function POST(request: Request) {
   if (!authorized(request)) return NextResponse.json({error:"Authorization required"}, {status:401});
@@ -15,15 +9,15 @@ export async function POST(request: Request) {
     const {url, platform, topic, consent, promotion, audience, goals, durationDays, objectives} = await request.json();
     const allowedObjectives = new Set(["visibility","audience","engagement","followers"]);
     if (objectives !== undefined && (!Array.isArray(objectives) || !objectives.length || objectives.length>4 || objectives.some(o=>typeof o!=="string"||!allowedObjectives.has(o)))) return NextResponse.json({error:"Invalid organic growth preferences"},{status:400});
-    const allowedMetrics = new Set(["views","likes","comments","subscribers","followers","impressions","shares"]);
+    const allowedMetrics = new Set(["views","likes","comments","subscribers","followers","impressions","shares","clicks"]);
     if (goals !== undefined && (!Array.isArray(goals) || goals.length<1 || goals.length>7 || goals.some(g=>!g || !allowedMetrics.has(g.metric) || !Number.isSafeInteger(g.target) || g.target<1 || g.target>1000000000) || new Set(goals.map(g=>g.metric)).size!==goals.length || ![0,7,30,90].includes(durationDays))) return NextResponse.json({error:"Invalid growth objectives or duration"},{status:400});
     if (promotion != null && (typeof promotion !== "object" || promotion.approved !== true || typeof promotion.accountId !== "string" || !/^\d{1,18}$/.test(promotion.accountId) || typeof promotion.title !== "string" || !promotion.title.trim() || promotion.title.length > 200 || typeof promotion.commentary !== "string" || !promotion.commentary.trim() || promotion.commentary.length > 3000)) return NextResponse.json({error:"Invalid promotion approval"}, {status:400});
     if (audience != null && (typeof audience !== "string" || audience.length > 500)) return NextResponse.json({error:"Invalid audience"}, {status:400});
-    const domains: Record<string,string[]> = {YouTube:["youtube.com","youtu.be"], LinkedIn:["linkedin.com"], Facebook:["facebook.com","fb.watch"]};
-    if (consent !== true || typeof platform !== "string" || !Object.hasOwn(domains,platform) || typeof topic !== "string" || !topic.trim() || topic.length > 300 || typeof url !== "string" || url.length > 2048) return NextResponse.json({error:"Invalid campaign or consent"}, {status:400});
-    let u: URL;
-    try { u = new URL(url); } catch { return NextResponse.json({error:"Invalid URL"}, {status:400}); }
-    if (u.protocol !== "https:" || u.username || u.password || u.port || !domains[platform].some(d=>u.hostname===d||u.hostname.endsWith("."+d))) return NextResponse.json({error:"Invalid platform URL"}, {status:400});
+    if (consent !== true || typeof topic !== "string" || !topic.trim() || topic.length > 300) return NextResponse.json({error:"Invalid campaign or consent"}, {status:400});
+    const u = contentUrl(platform, url);
+    if (!u) return NextResponse.json({error:"Invalid platform URL"}, {status:400});
+    // Views and likes are only read from YouTube, so any other target could never be reached.
+    if (platform !== "YouTube" && goals?.some((g:{metric:string})=>g.metric!=="clicks")) return NextResponse.json({error:"Only link clicks can be measured for this platform"}, {status:400});
     u.hash = "";
     const client = await pool.connect();
     try {

@@ -15,16 +15,16 @@ export function planAcquisition({topic,title,opportunities=[],promotions=[],opti
  const mature=latest&&now-Date.parse(latest.published_at)>=2*DAY;
  const tracked=latest?.tracking_enabled===true;
  const measured=published.filter(p=>p.tracking_enabled===true&&now-Date.parse(p.published_at)>=2*DAY);
- const sources=measured.length?[{channel:"LinkedIn",experiments:measured.length,referralRequests:measured.reduce((n,p)=>n+Number(p.referral_requests||0),0)}]:[];
+ const sources=Object.values(measured.reduce((a,p)=>{const channel=p.channel||"LinkedIn";const s=a[channel]||={channel,experiments:0,referralRequests:0};s.experiments++;s.referralRequests+=Number(p.referral_requests||0);return a;},{}));
  const zeroGrowth=Boolean(mature&&changes?.views===0);
  let state="approval_required";
  if(pending)state="await_existing_action";
- else if(promotions.length>=3)state="experiment_limit_reached";
+ else if(promotions.length>=9)state="experiment_limit_reached";
  else if(latest&&!mature)state="await_measurement";
  else if(latest&&!tracked)state="attribution_unavailable";
  else if(zeroGrowth)state="alternative_strategy_required";
  else if(latest)state="review_measured_outcome";
  const angle=ranked[published.length%Math.max(1,ranked.length)]?.matched.join(" ")||[...terms].slice(0,5).join(" ");
- const eligible=!pending&&promotions.length<3&&(!latest||mature);
- return {checkedAt:new Date(now).toISOString(),state,segments,opportunities:ranked,sourcePerformance:sources,channelSelection:{channel:"LinkedIn",basis:"Only implemented authorized publisher; comparative effectiveness unknown"},publicationCount:published.length,observedViewChange:changes?.views??null,referralRequests:tracked?Number(latest.referral_requests||0):null,nextEligibleAt:latest?new Date(Date.parse(latest.published_at)+2*DAY).toISOString():null,nextAction:eligible?{channel:"LinkedIn",kind:"review_new_promotional_angle",angle,requiresExactApproval:true,reason:latest&&!tracked?"Enable measurable referral tracking before another experiment":"Review relevance and avoid repeated identical promotion"}:null,automaticCommunityPosting:false,causalAttribution:false};
+ const eligible=!pending&&promotions.length<9&&(!latest||mature);
+ return {checkedAt:new Date(now).toISOString(),state,segments,opportunities:ranked,sourcePerformance:sources,channelSelection:{channel:"LinkedIn",basis:"Default for a single post; an approved plan picks the channel from measured clicks"},publicationCount:published.length,observedViewChange:changes?.views??null,referralRequests:tracked?Number(latest.referral_requests||0):null,nextEligibleAt:latest?new Date(Date.parse(latest.published_at)+2*DAY).toISOString():null,nextAction:eligible?{channel:"LinkedIn",kind:"review_new_promotional_angle",angle,requiresExactApproval:true,reason:latest&&!tracked?"Enable measurable referral tracking before another experiment":"Review relevance and avoid repeated identical promotion"}:null,automaticCommunityPosting:false,causalAttribution:false};
 }

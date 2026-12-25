@@ -1,6 +1,7 @@
 import "server-only";
 import { pool } from "./db";
 import { decryptToken } from "./linkedin-crypto";
+import { NotPublishedError, refuse } from "./publish-error";
 
 export async function publishLinkedIn(
   accountId: string,
@@ -15,7 +16,7 @@ export async function publishLinkedIn(
     target.username ||
     target.password
   ) {
-    throw new Error("Invalid content URL");
+    throw new NotPublishedError("Invalid content URL");
   }
 
   const result = await pool.query(`
@@ -28,7 +29,7 @@ export async function publishLinkedIn(
   const account = result.rows[0];
 
   if (!account) {
-    throw new Error("Active LinkedIn account required");
+    throw new NotPublishedError("LinkedIn access has expired. Reconnect the account.");
   }
 
   const token = decryptToken(
@@ -74,9 +75,7 @@ export async function publishLinkedIn(
   );
 
   if (response.status !== 201) {
-    throw new Error(
-      `LinkedIn publishing failed: ${response.status}`
-    );
+    throw refuse("LinkedIn", response.status);
   }
 
   return {

@@ -45,13 +45,22 @@ start(){
  sleep 2
  alive boost
  trap - ERR
- echo "ReachBoost started. Promotion worker intentionally disabled."
+ echo "ReachBoost started. Publishing is off. Run npm run reachboost:publish to apply approved posts and video edits."
  status
+}
+publish(){
+ alive app || { echo "Start ReachBoost first."; return 1; }
+ if alive promotion; then echo "Publishing is already on."; return 0; fi
+ launch promotion node --env-file=.env.local scripts/promotion-worker.mjs
+ sleep 2
+ alive promotion || { echo "Publishing worker stopped; check .reachboost-runtime/promotion.log"; return 1; }
+ echo "Publishing is on. Approved posts and video edits will now go out."
 }
 case "${1:-status}" in
  start) start;;
  stop) stop;;
  restart) stop; sleep 2; start;;
  status) status;;
- *) echo "Usage: start|stop|restart|status"; exit 2;;
+ publish) publish;;
+ *) echo "Usage: start|stop|restart|status|publish"; exit 2;;
 esac

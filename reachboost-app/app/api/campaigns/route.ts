@@ -1,13 +1,7 @@
 import { NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
 import { pool } from "../../lib/db";
-
-function authorized(request: Request) {
-  const token = process.env.REACHBOOST_ADMIN_TOKEN;
-  const actual = Buffer.from(request.headers.get("authorization") || "");
-  const expected = Buffer.from("Bearer " + token);
-  return !!token && actual.length === expected.length && timingSafeEqual(actual, expected);
-}
+import { authorized } from "../../lib/api-auth";
+import { contentUrl } from "../../lib/content-url";
 
 export async function GET(request: Request) {
   if (!authorized(request)) return NextResponse.json({error:"Authorization required"},{status:401});
@@ -16,6 +10,7 @@ export async function GET(request: Request) {
        `SELECT c.*, j.state AS job_state, j.last_error AS job_error,
        ci.analysis_status, ci.opportunities AS discovered_opportunities,
        (SELECT COALESCE(json_agg(pa.status),'[]'::json) FROM promotion_actions pa WHERE pa.campaign_id=c.id) AS promotion_states,
+       (SELECT count(*)::int FROM promotion_referrals r JOIN promotion_actions pa ON pa.id=r.action_id WHERE pa.campaign_id=c.id) AS tracked_clicks,
        first_read.reading AS baseline_reading, last_read.reading AS latest_reading
       FROM campaigns c
       LEFT JOIN boost_jobs j ON j.campaign_id=c.id
@@ -40,15 +35,8 @@ export async function POST(request: Request) {
     const { platform, post_url, topic, target_audience } =
       await request.json();
 
-    const domains: Record<string, string[]> = {
-      LinkedIn: ["linkedin.com"],
-      Facebook: ["facebook.com", "fb.watch"],
-      YouTube: ["youtube.com", "youtu.be"]
-    };
-
     if (
       typeof platform !== "string" ||
-      !Object.hasOwn(domains, platform) ||
       typeof post_url !== "string" ||
       typeof topic !== "string" ||
       !topic.trim() ||
@@ -64,34 +52,8 @@ export async function POST(request: Request) {
       );
     }
 
-    let url: URL;
-
-    try {
-      url = new URL(post_url);
-    } catch {
-      return NextResponse.json(
-        { error: "Invalid URL" },
-        { status: 400 }
-      );
-    }
-
-    const validDomain = domains[platform].some(
-      domain =>
-        url.hostname === domain ||
-        url.hostname.endsWith("." + domain)
-    );
-
-    if (
-      url.protocol !== "https:" ||
-      !validDomain ||
-      url.username ||
-      url.password || url.port
-    ) {
-      return NextResponse.json(
-        { error: "Invalid platform URL" },
-        { status: 400 }
-      );
-    }
+    let url = contentUrl(platform, post_url);
+    if (!url) return NextResponse.json({ error: "Invalid platform URL" }, { status: 400 });
 
     url.hash = "";
     const youtubeId = (value: URL) => {
