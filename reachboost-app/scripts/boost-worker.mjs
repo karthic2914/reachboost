@@ -1,4 +1,5 @@
 import pg from "pg";
+import {collectOwnerAnalytics} from "./youtube-owner-analytics.mjs";
 import {acquisitionEffectiveness,chooseVariant} from "./acquisition-effectiveness.mjs";
 import {selectDistribution} from "./distribution-selector.mjs";
 import {planAcquisition} from "./acquisition-planner.mjs";
@@ -47,7 +48,7 @@ async function tick() {
         const keywords = Array.isArray(snippet.tags) ? snippet.tags.filter(t=>typeof t==="string").slice(0,30) : [];
         intelligence=keywordIntelligence({title:snippet.title,description:snippet.description,tags:keywords,topic:job.topic});
         // Sample public API search results, not personalized YouTube rankings.
-        const prior = await client.query("SELECT metadata->'searchVisibility' AS sample,metadata->'youtubeAudience' AS audience FROM content_intelligence WHERE campaign_id=$1",[job.campaign_id]);
+        const prior = await client.query("SELECT metadata->'searchVisibility' AS sample,metadata->'youtubeAudience' AS audience,metadata->'youtubeAnalytics' AS owner_analytics FROM content_intelligence WHERE campaign_id=$1",[job.campaign_id]);
         let searchVisibility = prior.rows[0]?.sample || null;
         if (!searchVisibility || Date.now()-Date.parse(searchVisibility.checkedAt)>=86400000 || !searchVisibility.samples?.some(s=>Array.isArray(s.relatedVideos))) {
           const queries=(priorOptimization?.nextQueries||intelligence.queries).filter(q=>intelligence.ranked.some(k=>k.phrase===q)).slice(0,3);
@@ -67,6 +68,8 @@ async function tick() {
         }
         let platformAudience=prior.rows[0]?.audience||null;
         if(!platformAudience||Date.now()-Date.parse(platformAudience.checkedAt)>=86400000){platformAudience=await youtubeAudience({videoId:id,visibility:searchVisibility,keywords:intelligence.ranked,key:process.env.YOUTUBE_API_KEY});}
+        let youtubeAnalytics=prior.rows[0]?.owner_analytics||null;
+        if(!youtubeAnalytics||!Number.isFinite(Date.parse(youtubeAnalytics.checkedAt))||Date.now()-Date.parse(youtubeAnalytics.checkedAt)>=86400000){youtubeAnalytics=await collectOwnerAnalytics({client,channelId:snippet.channelId,videoId:id});}
         const sampled = searchVisibility?.samples?.filter(x=>x.status==="sampled") || [];
         const recommendations = [];
         if (!snippet.description?.trim()) recommendations.push({type:"description",reason:"Video description is empty",action:"Add an accurate summary of the video and its intended audience."});
@@ -76,7 +79,7 @@ async function tick() {
         }
         const strategy = {generatedAt:new Date().toISOString(),recommendations,distribution:{channel:"LinkedIn",mode:"exact_post_approval_required"},automaticMetadataEdits:false,automaticCommunityPosting:false};
         await client.query("UPDATE campaigns SET content_title=$2,content_description=$3,content_type='video',keywords=$4,analyzed_at=NOW() WHERE id=$1",[job.campaign_id,snippet.title||job.topic,snippet.description||"",keywords]);
-        await client.query(`INSERT INTO content_intelligence(campaign_id,metadata,audience,analysis_status) VALUES($1,$2::jsonb,$3::jsonb,'metadata_ready') ON CONFLICT(campaign_id) DO UPDATE SET metadata=content_intelligence.metadata||EXCLUDED.metadata,audience=content_intelligence.audience||EXCLUDED.audience,analysis_status=content_intelligence.analysis_status,updated_at=NOW()`,[job.campaign_id,JSON.stringify({title:snippet.title,channel:snippet.channelTitle,keywords,keywordIntelligence:intelligence,searchVisibility,youtubeAudience:platformAudience,strategy,source:"YouTube Data API"}),JSON.stringify({declaredAudience:job.target_audience||null,topic:job.topic,verifiedAudience:false})]);
+        await client.query(`INSERT INTO content_intelligence(campaign_id,metadata,audience,analysis_status) VALUES($1,$2::jsonb,$3::jsonb,'metadata_ready') ON CONFLICT(campaign_id) DO UPDATE SET metadata=content_intelligence.metadata||EXCLUDED.metadata,audience=content_intelligence.audience||EXCLUDED.audience,analysis_status=content_intelligence.analysis_status,updated_at=NOW()`,[job.campaign_id,JSON.stringify({title:snippet.title,channel:snippet.channelTitle,keywords,keywordIntelligence:intelligence,searchVisibility,youtubeAudience:platformAudience,youtubeAnalytics,strategy,source:"YouTube Data API"}),JSON.stringify({declaredAudience:job.target_audience||null,topic:job.topic,verifiedAudience:false})]);
       } catch { error = "YouTube measurement unavailable; will retry."; }
     }
     try {
