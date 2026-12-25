@@ -55,3 +55,5 @@ Traffic sources, watch time and title tests need the channel owner's permission.
 4. Connect the channel under Settings.
 
 Title tests are applied by the promotion worker (`npm run reachboost:publish`). Titles run one after another for equal periods. A new title is kept only when it clearly beats the original on views, with at least 30 views to compare; otherwise the original is restored. A promotion published during the test makes the result inconclusive.
+
+**Follow my channel** in Smart Boost adds the 10 latest public videos and every new one, checked once an hour. It only measures them; posting and edits still need approval.

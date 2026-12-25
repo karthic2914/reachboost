@@ -1,6 +1,6 @@
 const stop=new Set("the and for with from this that your about are how what was were will can you our their have has into using use video watch subscribe channel https http www com".split(" "));
 export function words(value){return (String(value||"").normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}+#.-]*/gu)||[]).map(x=>x.replace(/[.-]+$/g,"")).filter(x=>x.length>=2&&!stop.has(x));}
-export function keywordIntelligence({title="",description="",tags=[],topic=""}){
+export function keywordIntelligence({title="",description="",tags=[],topic="",searches=[]}){
  const candidates=new Map();
  function add(phrase,source,weight){if(!phrase||phrase.length>100)return;const old=candidates.get(phrase)||{phrase,score:0,sources:[]};if(!old.sources.includes(source)){old.sources.push(source);old.score+=weight;}candidates.set(phrase,old);}
  for(const [source,value,weight] of [["title",title,5],["topic",topic,4],["description",description.slice(0,3000),1],...tags.slice(0,30).map(t=>["tag",t,6])]){
@@ -8,6 +8,8 @@ export function keywordIntelligence({title="",description="",tags=[],topic=""}){
  if(source==="tag"||source==="topic"||source==="title")add(tokens.slice(0,8).join(" "),source,weight+2);
  for(let i=0;i<tokens.length;i++)for(let n=1;n<=3&&i+n<=tokens.length;n++)add(tokens.slice(i,i+n).join(" "),source,weight+(n===2?2:n===3?1:0));
  }
+ // What viewers really typed counts for more than anything guessed from the text.
+ for(const term of searches.slice(0,10))add(words(term).slice(0,8).join(" "),"viewer search",14);
  const ranked=[...candidates.values()].sort((a,b)=>b.score-a.score||a.phrase.localeCompare(b.phrase)).slice(0,40);
  const queries=[];for(const item of ranked){if(item.phrase.split(" ").length<2)continue;const tokens=new Set(words(item.phrase));if(queries.some(q=>{const other=new Set(words(q));return [...tokens].every(t=>other.has(t))||[...other].every(t=>tokens.has(t));}))continue;queries.push(item.phrase);if(queries.length===3)break;}
  if(!queries.length&&ranked.length)queries.push(ranked[0].phrase);
