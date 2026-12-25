@@ -7,9 +7,9 @@ export function promotionVariants({title,topic,platform=""}){
  const [head,...rest]=subject.split(/\s+[—–|-]\s+|:\s+/),about=rest.join(", ").trim(),names=head.split(/\s+vs\.?\s+/i).map(n=>n.trim()).filter(Boolean);
  const it=platform==="YouTube"?"This video":"This";
  const texts=names.length>1&&names.every(n=>n.length<=30)?[
-  `${list(names,"or")}?\n\n${it} puts them side by side${about?": "+about:""}.\n\nWhich one do you use, and why?`,
-  `Choosing between ${list(names,"and")}? ${it} compares them${about?": "+about:""}.\n\nHas one of them ever let you down?`,
-  `${about||"A comparison"}, with ${list(names,"and")}.\n\nWhat should be compared next?`
+  `${list(names,"or")}?\n\n${it} covers them all${about?": "+about:""}.\n\nWhich one do you use, and why?`,
+  `Trying to keep up with ${list(names,"and")}? ${it} covers them all${about?": "+about:""}.\n\nHas one of them ever let you down?`,
+  `${about?about+", with ":""}${list(names,"and")}.\n\nWhat should be covered next?`
  ]:[
   `${subject}\n\nWhat has worked for you?`,
   `If you are working on this too, this may help:\n\n${subject}`,
