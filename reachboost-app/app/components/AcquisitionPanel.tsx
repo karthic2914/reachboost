@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import styles from "./AcquisitionPanel.module.css";
 
 type Destination = { key: string; channel: string; accountId: string; label: string; active: boolean; approved: boolean; verdict: string; reason: string };
 type Source = { key: string; experiments: number; requests: number; requestsPerExperiment: number; verdict: string; verdictReason: string };
 type Promotion = { id: string; channel: string; key: string; label: string; placeUrl: string | null; link: string | null; status: string; error: string | null; message: string; publishedAt: string | null; postId: string | null; clicks: number; tracked: boolean };
 type Suggestion = { title: string; url: string; platform: string; intent: string; matched: string[] };
-type Data = { trackingReady: boolean; state: string; plan: { expiresAt: string; variants: { commentary: string }[] } | null; growthState: string; clickGoal: { target: number; latest: number | null } | null; destinations: Destination[]; sources: Source[]; promotions: Promotion[]; drafts: string[]; suggestions: Suggestion[] };
+type Data = { trackingReady: boolean; publishing: boolean; state: string; plan: { expiresAt: string; variants: { commentary: string }[] } | null; growthState: string; clickGoal: { target: number; latest: number | null } | null; destinations: Destination[]; sources: Source[]; promotions: Promotion[]; drafts: string[]; suggestions: Suggestion[] };
 
 const states: Record<string, string> = {
   no_active_plan: "No plan is running.",
@@ -33,7 +33,7 @@ async function call(url: string, method = "GET", body?: unknown) {
   return data;
 }
 
-export default function AcquisitionPanel({ campaignId, title, onSettings }: { campaignId: string; title: string; onSettings: () => void }) {
+export default function AcquisitionPanel({ campaignId, title, onSettings, children }: { campaignId: string; title: string; onSettings: () => void; children?: ReactNode }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -58,6 +58,9 @@ export default function AcquisitionPanel({ campaignId, title, onSettings }: { ca
 
   const attention = data.promotions.filter(p => p.status === "failed" || p.status === "uncertain");
   const change = (p: Promotion, action: string, done: string) => run(async () => { await call("/api/promotions", "PATCH", { id: p.id, action }); return done; });
+  // Results only take up space once there is something to count or act on.
+  const counted = data.promotions.some(p => p.status === "approved" || p.status === "pending" || (p.tracked && p.status === "published"));
+  const results = <Results data={data} busy={busy} onShared={p => void change(p, "shared", "Marked as shared. Results show after 48 hours.")} onCancel={p => void change(p, "cancel", "Cancelled.")} />;
 
   return (
     <div className={styles.panel}>
@@ -79,14 +82,19 @@ export default function AcquisitionPanel({ campaignId, title, onSettings }: { ca
         </div>
       </section>)}
 
-      <Results data={data} busy={busy} onShared={p => void change(p, "shared", "Marked as shared. Results show after 48 hours.")} onCancel={p => void change(p, "cancel", "Cancelled.")} />
-      <Suggestions items={data.suggestions} disabled={busy || !data.trackingReady} onCreate={s => void run(async () => { await call("/api/promotions", "POST", { campaignId, place: (s.platform + ": " + s.title).slice(0, 120), placeUrl: s.url }); return "Link ready. Copy it from the list above."; })} />
-      <div className={styles.columns}>
-        <Plan key={data.plan?.expiresAt || "new"} data={data} busy={busy} onSettings={onSettings}
-          onStart={(destinations, messages, days) => void run(async () => { await call("/api/acquisition", "POST", { campaignId, approved: true, destinations, days, variants: messages.map(commentary => ({ title: title.slice(0, 200), commentary })) }); return "Plan started."; })}
-          onStop={() => void run(async () => { await call("/api/acquisition?campaignId=" + campaignId, "DELETE"); return "Plan stopped. Queued posts were cancelled."; })} />
-        <Community disabled={busy || !data.trackingReady} onCreate={(place, placeUrl) => run(async () => { await call("/api/promotions", "POST", { campaignId, place, placeUrl }); return "Link ready. Copy it from the list above."; })} />
-      </div>
+      <Plan key={data.plan?.expiresAt || "new"} data={data} busy={busy} onSettings={onSettings}
+        onStart={(destinations, messages) => void run(async () => { await call("/api/acquisition", "POST", { campaignId, approved: true, destinations, days: 7, variants: messages.map(commentary => ({ title: title.slice(0, 200), commentary })) }); return "Started. You do not need to do anything else."; })}
+        onStop={() => void run(async () => { await call("/api/acquisition?campaignId=" + campaignId, "DELETE"); return "Stopped. Queued posts were cancelled."; })} />
+      {counted && results}
+      <details className={styles.more}>
+        <summary>Details and extra tools</summary>
+        <div className={styles.panel}>
+          {!counted && results}
+          <Suggestions items={data.suggestions} disabled={busy || !data.trackingReady} onCreate={s => void run(async () => { await call("/api/promotions", "POST", { campaignId, place: (s.platform + ": " + s.title).slice(0, 120), placeUrl: s.url }); return "Link ready. Copy it from the results list."; })} />
+          <Community disabled={busy || !data.trackingReady} onCreate={(place, placeUrl) => run(async () => { await call("/api/promotions", "POST", { campaignId, place, placeUrl }); return "Link ready. Copy it from the results list."; })} />
+          {children}
+        </div>
+      </details>
     </div>
   );
 }
@@ -144,44 +152,46 @@ function Suggestions({ items, disabled, onCreate }: { items: Suggestion[]; disab
   );
 }
 
-function Plan({ data, busy, onStart, onStop, onSettings }: { data: Data; busy: boolean; onStart: (destinations: { channel: string; accountId: string }[], messages: string[], days: number) => void; onStop: () => void; onSettings: () => void }) {
+function Plan({ data, busy, onStart, onStop, onSettings }: { data: Data; busy: boolean; onStart: (destinations: { channel: string; accountId: string }[], messages: string[]) => void; onStop: () => void; onSettings: () => void }) {
   const available = data.destinations.filter(d => d.active);
   const [chosen, setChosen] = useState<string[]>(available.map(d => d.key));
   const [messages, setMessages] = useState(() => data.drafts.slice(0, 2));
-  const [days, setDays] = useState(7);
-  const [approval, setApproval] = useState("");
+  const [editing, setEditing] = useState(false);
   const selected = available.filter(d => chosen.includes(d.key));
   const filled = messages.map(m => m.trim()).filter(Boolean);
-  // Approval is kept as the exact plan, so any edit withdraws it.
-  const exact = JSON.stringify([selected.map(d => d.key), filled, days]);
   const strictest = Math.min(...selected.map(d => limits[d.channel] ?? 3000), 3000);
+  const names = selected.map(d => `${d.label} (${d.channel})`).join(", ");
 
   if (data.plan) return (
     <section className="card"><div className="card-body">
-      <h2>Automatic plan</h2>
-      <p>{states[data.state] ?? data.state}</p>
+      <h2>ReachBoost is sharing this for you</h2>
+      <p>{!data.publishing && data.state !== "plan_finished" ? "Waiting: posting is switched off on the server." : states[data.state] ?? data.state}</p>
       <ul className={styles.places}>{data.destinations.filter(d => d.approved).map(d => <li key={d.key}><i className={"bi bi-" + icons[d.channel]} aria-hidden="true" /><span>{d.label}<small>{d.reason === "eligible" ? "Ready" : d.reason.charAt(0).toUpperCase() + d.reason.slice(1)}</small></span></li>)}</ul>
-      <p className={styles.small}>{data.plan.variants.length} approved {data.plan.variants.length === 1 ? "message" : "messages"}. Ends {day(data.plan.expiresAt)}.</p>
-      <button type="button" className="btn btn-outline-secondary" disabled={busy} onClick={onStop}>Stop plan</button>
+      <p className={styles.small}>{data.plan.variants.length} approved {data.plan.variants.length === 1 ? "post" : "posts"}. Ends {day(data.plan.expiresAt)}.</p>
+      <button type="button" className="btn btn-outline-secondary" disabled={busy} onClick={onStop}>Stop</button>
     </div></section>
   );
   if (!available.length) return (
-    <section className="card"><div className="card-body"><h2>Automatic plan</h2><p>Connect LinkedIn, Bluesky or Mastodon and ReachBoost can test your messages there.</p><button type="button" className="btn btn-primary" onClick={onSettings}>Connect an account</button></div></section>
+    <section className="card"><div className="card-body"><h2>Connect an account to share this</h2><p>ReachBoost posts for you on LinkedIn, Bluesky or Mastodon.</p><button type="button" className="btn btn-primary" onClick={onSettings}>Connect an account</button></div></section>
   );
   return (
     <section className="card"><div className="card-body">
-      <h2>Automatic plan</h2>
-      <p className="text-secondary">Tries each place, then keeps posting where people click and stops where they do not. At most one post a day, and one every 48 hours per place.</p>
-      <fieldset className={styles.choices}><legend>Post to</legend>{available.map(d => <label key={d.key}><input type="checkbox" className="form-check-input" checked={chosen.includes(d.key)} onChange={e => setChosen(old => e.target.checked ? [...old, d.key] : old.filter(k => k !== d.key))} /><i className={"bi bi-" + icons[d.channel]} aria-hidden="true" />{d.label}</label>)}</fieldset>
-      {messages.map((message, i) => <div key={i} className={styles.message}>
-        <label htmlFor={"plan-message-" + i}>Message {i + 1}</label>
-        <textarea id={"plan-message-" + i} className="form-control" rows={4} maxLength={3000} value={message} onChange={e => setMessages(old => old.map((m, n) => n === i ? e.target.value : m))} />
-        <div><span>{message.length > strictest ? `${message.length} characters. Too long for ${selected.filter(d => message.length > limits[d.channel]).map(d => d.channel).join(" and ")}, so it is skipped there.` : `${message.length} characters`}</span>{messages.length > 1 && <button type="button" className="btn btn-sm btn-link" onClick={() => setMessages(old => old.filter((_, n) => n !== i))}>Remove</button>}</div>
-      </div>)}
-      {messages.length < 3 && <button type="button" className="btn btn-sm btn-outline-primary mb-3" onClick={() => setMessages(old => [...old, data.drafts.find(d => !old.includes(d)) || ""])}>Add a message</button>}
-      <label className={styles.days}>Run for<select className="form-select" value={days} onChange={e => setDays(Number(e.target.value))}>{[3, 5, 7].map(d => <option key={d} value={d}>{d} days</option>)}</select></label>
-      <label className={styles.approve}><input type="checkbox" className="form-check-input" checked={approval === exact} onChange={e => setApproval(e.target.checked ? exact : "")} />I approve these exact messages as public posts on the accounts I ticked.</label>
-      <button type="button" className="btn btn-primary" disabled={busy || approval !== exact || !selected.length || !filled.length || !data.trackingReady} onClick={() => onStart(selected.map(d => ({ channel: d.channel, accountId: d.accountId })), filled, days)}>Start plan</button>
+      <h2>{messages.length === 1 ? "Your post is ready" : "Your posts are ready"}</h2>
+      {editing ? <>
+        <fieldset className={styles.choices}><legend>Post to</legend>{available.map(d => <label key={d.key}><input type="checkbox" className="form-check-input" checked={chosen.includes(d.key)} onChange={e => setChosen(old => e.target.checked ? [...old, d.key] : old.filter(k => k !== d.key))} /><i className={"bi bi-" + icons[d.channel]} aria-hidden="true" />{d.label}</label>)}</fieldset>
+        {messages.map((message, i) => <div key={i} className={styles.message}>
+          <label htmlFor={"plan-message-" + i}>Post {i + 1}</label>
+          <textarea id={"plan-message-" + i} className="form-control" rows={6} maxLength={3000} value={message} onChange={e => setMessages(old => old.map((m, n) => n === i ? e.target.value : m))} />
+          <div><span>{message.length > strictest ? `${message.length} characters. Too long for ${selected.filter(d => message.length > limits[d.channel]).map(d => d.channel).join(" and ")}, so it is skipped there.` : `${message.length} characters`}</span>{messages.length > 1 && <button type="button" className="btn btn-sm btn-link" onClick={() => setMessages(old => old.filter((_, n) => n !== i))}>Remove</button>}</div>
+        </div>)}
+        {messages.length < 3 && <button type="button" className="btn btn-sm btn-outline-primary mb-3" onClick={() => setMessages(old => [...old, data.drafts.find(d => !old.includes(d)) || ""])}>Add a post</button>}
+      </> : <ol className={styles.drafts}>{filled.map(m => <li key={m}>{m}</li>)}</ol>}
+      {!data.publishing && <p className={styles.warning}><strong>Posting is switched off on the server.</strong> In Railway, set <code>REACHBOOST_PUBLISHING</code> to <code>on</code>. This page notices within a few minutes.</p>}
+      <div className={styles.go}>
+        <button type="button" className="btn btn-primary" disabled={busy || !selected.length || !filled.length || !data.trackingReady || !data.publishing} onClick={() => onStart(selected.map(d => ({ channel: d.channel, accountId: d.accountId })), filled)}>Approve and start</button>
+        <button type="button" className="btn btn-outline-secondary" onClick={() => setEditing(old => !old)}>{editing ? "Done editing" : "Edit"}</button>
+      </div>
+      <p className={styles.small}>{selected.length ? `Approving lets ReachBoost post exactly this text publicly as ${names} during the next 7 days, at most one every 48 hours per account. It adds the link and counts the clicks for you.` : "Choose at least one account under Edit."}</p>
     </div></section>
   );
 }
