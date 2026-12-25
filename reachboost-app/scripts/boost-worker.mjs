@@ -18,7 +18,8 @@ async function tick() {
     const {rows} = await client.query(`SELECT j.id,j.campaign_id,c.platform,c.post_url,c.topic,c.target_audience,c.growth_objectives FROM boost_jobs j JOIN campaigns c ON c.id=j.campaign_id WHERE j.state<>'paused' AND c.growth_state NOT IN ('goal_achieved','completed','paused','stopped') AND j.next_run<=NOW() ORDER BY j.next_run LIMIT 1 FOR UPDATE OF j SKIP LOCKED`);
     const job = rows[0];
     if (!job) { await client.query("COMMIT"); return; }
-    const priorOptimization=(await client.query("SELECT metadata->'optimization' AS optimization FROM content_intelligence WHERE campaign_id=$1",[job.campaign_id])).rows[0]?.optimization;
+    const known=(await client.query("SELECT metadata->'optimization' AS optimization,metadata->'youtubeAnalytics'->'searchTerms' AS searches FROM content_intelligence WHERE campaign_id=$1",[job.campaign_id])).rows[0];
+    const priorOptimization=known?.optimization,searches=(Array.isArray(known?.searches)?known.searches:[]).map(r=>String(r[0]));
     let intelligence=keywordIntelligence({topic:job.topic});
     // Monitoring alone never authorizes public directory publication.
     let error = null; // Other platforms are measured through tracked link clicks.
@@ -48,7 +49,7 @@ async function tick() {
         await client.query("INSERT INTO analytics(campaign_id,views,likes,comments,subscribers,source) VALUES($1,$2,$3,$4,$5,'youtube')",[job.campaign_id,stats.viewCount,stats.likeCount??null,stats.commentCount??null,subscribers]);
         await client.query(`UPDATE campaign_goals g SET baseline=COALESCE(g.baseline,m.value),latest=m.value FROM (VALUES ('views',$2::bigint),('likes',$3::bigint),('comments',$4::bigint),('subscribers',$5::bigint)) AS m(metric,value) WHERE g.campaign_id=$1 AND g.metric=m.metric AND m.value IS NOT NULL`,[job.campaign_id,stats.viewCount,stats.likeCount??null,stats.commentCount??null,subscribers]);
         const keywords = Array.isArray(snippet.tags) ? snippet.tags.filter(t=>typeof t==="string").slice(0,30) : [];
-        intelligence=keywordIntelligence({title:snippet.title,description:snippet.description,tags:keywords,topic:job.topic});
+        intelligence=keywordIntelligence({title:snippet.title,description:snippet.description,tags:keywords,topic:job.topic,searches});
         // Sample public API search results, not personalized YouTube rankings.
         const prior = await client.query("SELECT metadata->'searchVisibility' AS sample,metadata->'youtubeAudience' AS audience,metadata->'youtubeAnalytics' AS owner_analytics FROM content_intelligence WHERE campaign_id=$1",[job.campaign_id]);
         let searchVisibility = prior.rows[0]?.sample || null;

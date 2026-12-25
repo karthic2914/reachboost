@@ -6,7 +6,8 @@ import styles from "./AcquisitionPanel.module.css";
 type Destination = { key: string; channel: string; accountId: string; label: string; active: boolean; approved: boolean; verdict: string; reason: string };
 type Source = { key: string; experiments: number; requests: number; requestsPerExperiment: number; verdict: string; verdictReason: string };
 type Promotion = { id: string; channel: string; key: string; label: string; placeUrl: string | null; link: string | null; status: string; error: string | null; message: string; publishedAt: string | null; postId: string | null; clicks: number; tracked: boolean };
-type Data = { trackingReady: boolean; state: string; plan: { expiresAt: string; variants: { commentary: string }[] } | null; growthState: string; clickGoal: { target: number; latest: number | null } | null; destinations: Destination[]; sources: Source[]; promotions: Promotion[]; drafts: string[] };
+type Suggestion = { title: string; url: string; platform: string; intent: string; matched: string[] };
+type Data = { trackingReady: boolean; state: string; plan: { expiresAt: string; variants: { commentary: string }[] } | null; growthState: string; clickGoal: { target: number; latest: number | null } | null; destinations: Destination[]; sources: Source[]; promotions: Promotion[]; drafts: string[]; suggestions: Suggestion[] };
 
 const states: Record<string, string> = {
   no_active_plan: "No plan is running.",
@@ -79,6 +80,7 @@ export default function AcquisitionPanel({ campaignId, title, onSettings }: { ca
       </section>)}
 
       <Results data={data} busy={busy} onShared={p => void change(p, "shared", "Marked as shared. Results show after 48 hours.")} onCancel={p => void change(p, "cancel", "Cancelled.")} />
+      <Suggestions items={data.suggestions} disabled={busy || !data.trackingReady} onCreate={s => void run(async () => { await call("/api/promotions", "POST", { campaignId, place: (s.platform + ": " + s.title).slice(0, 120), placeUrl: s.url }); return "Link ready. Copy it from the list above."; })} />
       <div className={styles.columns}>
         <Plan key={data.plan?.expiresAt || "new"} data={data} busy={busy} onSettings={onSettings}
           onStart={(destinations, messages, days) => void run(async () => { await call("/api/acquisition", "POST", { campaignId, approved: true, destinations, days, variants: messages.map(commentary => ({ title: title.slice(0, 200), commentary })) }); return "Plan started."; })}
@@ -121,6 +123,23 @@ function Results({ data, busy, onShared, onCancel }: { data: Data; busy: boolean
           })}</tbody>
         </table></div>}
       <p className={styles.small}>Previews and known bots are left out. Clicks are not the same as unique people or video views.</p>
+    </div></section>
+  );
+}
+
+const intents: Record<string, string> = { problem_solving: "Someone needs help", comparison: "People are comparing options", topic_interest: "Same topic" };
+const placeRules: Record<string, string> = { "Stack Overflow": "Answer the question fully first. Add your link only if it helps, and say it is yours.", "Hacker News": "Join in only if you add something new. Say that the link is yours." };
+
+function Suggestions({ items, disabled, onCreate }: { items: Suggestion[]; disabled: boolean; onCreate: (s: Suggestion) => void }) {
+  if (!items.length) return null;
+  return (
+    <section className="card"><div className="card-body">
+      <h2>Discussions about your topic</h2>
+      <p className="text-secondary">Found automatically, best match first. Open one and read it before you decide. ReachBoost never posts here for you.</p>
+      <ul className={styles.suggestions}>{items.map(s => <li key={s.url}>
+        <div><a href={s.url} target="_blank" rel="noreferrer">{s.title}</a><small>{s.platform} · {intents[s.intent] ?? "Same topic"} · Matches: {s.matched.slice(0, 5).join(", ")}</small>{placeRules[s.platform] && <small>{placeRules[s.platform]}</small>}</div>
+        <button type="button" className="btn btn-outline-primary" disabled={disabled} onClick={() => onCreate(s)} aria-label={"Create a link for: " + s.title}>Create link</button>
+      </li>)}</ul>
     </div></section>
   );
 }

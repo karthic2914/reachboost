@@ -7,6 +7,7 @@ type Snippet = { title: string; description: string; tags: string[] };
 type Result = { days: number; winner: number | null; reason?: string; original?: { title: string; views: number | null }; variants?: { step: number; title: string; views: number | null; verdict: string }[] };
 type Data = {
   access: "ready" | "not_connected" | "no_access"; current: Snippet | null; missing: string[];
+  searchTerms: { term: string; views: number; inTitle: boolean }[]; suggestedBy: { id: string; title: string; views: number }[];
   analytics: { status: string; checkedAt: string; from?: string; to?: string; sources: { type: string; views: number }[]; views: number; averageSeconds: number | null; averagePercent: number | null; halfway: number | null } | null;
   plan: { status: string; days: number; original: string; titles: string[]; result: Result | null; next: { type: string; reason?: string; step?: number; until?: string } | null; changed: boolean } | null;
 };
@@ -55,6 +56,8 @@ export default function YouTubeOptimizer({ campaignId, onSettings }: { campaignI
           <h2>Where viewers come from</h2>
           {!reported ? <p>{waiting[a?.status || "authorization_required"] || waiting.unavailable}</p> : <>
             {a.sources.length ? <ul className={styles.sources}>{a.sources.map(s => <li key={s.type}><span>{sources[s.type] || s.type}</span><b>{count(s.views)}</b></li>)}</ul> : <p>YouTube has not reported any sources for this video yet. It hides them when there are few views.</p>}
+            {data.searchTerms.length > 0 && <><h3>What people searched for</h3><ul className={styles.sources}>{data.searchTerms.map(s => <li key={s.term}><span>{s.term}{!s.inTitle && <small>Not in your title</small>}</span><b>{count(s.views)}</b></li>)}</ul></>}
+            {data.suggestedBy.length > 0 && <><h3>Suggested next to</h3><ul className={styles.sources}>{data.suggestedBy.map(s => <li key={s.id}><a href={"https://www.youtube.com/watch?v=" + s.id} target="_blank" rel="noreferrer">{s.title}</a><b>{count(s.views)}</b></li>)}</ul></>}
             {a.averagePercent != null && <p>Viewers watch {a.averagePercent}% on average{a.averageSeconds != null && ` (${Math.floor(a.averageSeconds / 60)}:${String(a.averageSeconds % 60).padStart(2, "0")})`}.{a.halfway != null && ` At the halfway point, ${a.halfway}% are still watching.`}</p>}
             <p className={styles.small}>{a.from && a.to && `Views from ${day(a.from)} to ${day(a.to)}. `}YouTube reports these a few days late.</p>
           </>}

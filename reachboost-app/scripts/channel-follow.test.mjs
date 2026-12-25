@@ -18,3 +18,8 @@ test("analytics that failed completely are marked unavailable, so they are retri
  const fetcher=async u=>{const h=String(u);return h.includes("token")?reply({access_token:"a"}):h.includes("channels")?reply({items:[{id:"UC1"}]}):reply({},403);};
  assert.equal((await collectOwnerAnalytics({client,channelId:"UC1",videoId:"v",fetcher,env:{LINKEDIN_TOKEN_ENCRYPTION_KEY:key,YOUTUBE_CLIENT_ID:"i",YOUTUBE_CLIENT_SECRET:"s"}})).status,"unavailable");
 });
+test("real viewer searches outrank guesses from the title",async()=>{
+ const {keywordIntelligence}=await import("./growth-intelligence.mjs"),base={title:"ChatGPT vs Copilot building an app",topic:"AI tools",tags:["coding"]};
+ assert.equal(keywordIntelligence({...base,searches:["best ai debugging tool"]}).queries[0],"best ai debugging tool");
+ assert.ok(!keywordIntelligence(base).ranked.some(k=>k.sources.includes("viewer search")));
+});
