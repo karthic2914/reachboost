@@ -1,7 +1,7 @@
 import {acquisitionEffectiveness} from "./acquisition-effectiveness.mjs";
 import {selectDistribution} from "./distribution-selector.mjs";
 
-export function trackingBase(value=process.env.REACHBOOST_PUBLIC_URL){
+export function trackingBase(value=process.env.REACHBOOST_PUBLIC_URL||(process.env.RAILWAY_PUBLIC_DOMAIN&&"https://"+process.env.RAILWAY_PUBLIC_DOMAIN)){
  try{const u=new URL(value||"");return u.protocol==="https:"&&!u.username&&!u.password&&!u.port&&u.hostname!=="localhost"&&!u.hostname.endsWith(".app.github.dev")?u:null;}catch{return null;}
 }
 

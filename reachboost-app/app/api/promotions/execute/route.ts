@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { authorized } from "../../../lib/api-auth";
 import { publishToChannel } from "../../../lib/channel-publishers";
 import { pool } from "../../../lib/db";
+import { markPublisher } from "../../../lib/publisher-heartbeat";
 import { publishLinkedIn } from "../../../lib/linkedin-publisher";
 import { NotPublishedError } from "../../../lib/publish-error";
 import { trackingBase } from "../../../../scripts/distribution-cycle.mjs";
@@ -9,6 +10,7 @@ import { trackingBase } from "../../../../scripts/distribution-cycle.mjs";
 /** Publishes at most one approved post per call. */
 export async function POST(request: Request) {
   if (!authorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  markPublisher();
   try {
     // A crash while posting leaves the outcome unknown, so a person has to check before anything is repeated.
     await pool.query("UPDATE promotion_actions SET status='uncertain',last_error='Publishing was interrupted. Check whether the post is live.' WHERE status='processing' AND COALESCE(attempted_at,created_at)<NOW()-interval '10 minutes'");

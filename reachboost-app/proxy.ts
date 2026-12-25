@@ -7,4 +7,4 @@ export function proxy(request:NextRequest) {
   headers.set("authorization","Bearer "+process.env.REACHBOOST_ADMIN_TOKEN);
   return NextResponse.next({request:{headers}});
 }
-export const config={matcher:["/api/campaigns/:path*","/api/boost/:path*","/api/auth/linkedin","/api/auth/linkedin/status","/api/distribution","/api/acquisition","/api/channels","/api/promotions","/api/youtube/optimization"]};
+export const config={matcher:["/api/campaigns/:path*","/api/boost/:path*","/api/auth/linkedin","/api/auth/linkedin/status","/api/distribution","/api/acquisition","/api/channels","/api/promotions","/api/youtube/optimization","/api/readiness"]};

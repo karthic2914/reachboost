@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
+    "start": "node scripts/start-all.mjs",
     "lint": "eslint",
     "test": "node --test scripts/*.test.mjs",
     "db:migrate": "node --env-file=.env.local scripts/init-db.mjs",
