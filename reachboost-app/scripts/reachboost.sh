@@ -11,7 +11,7 @@ fi
 alive(){ [[ -f "$state/$1.pid" ]] && read -r pid born < "$state/$1.pid" && [[ "$(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null || true)" == "$born" ]] && kill -0 "$pid" 2>/dev/null; }
 launch(){ local name="$1"; shift; setsid "$@" 9>&- </dev/null >"$state/$name.log" 2>&1 & local pid=$!; echo "$pid $(awk '{print $22}' "/proc/$pid/stat")" >"$state/$name.pid"; }
 stop(){ for name in promotion boost app tunnel; do if alive "$name"; then kill -- "-$pid" 2>/dev/null || true; fi; rm -f "$state/$name.pid"; done; }
-status(){ for name in tunnel app boost promotion; do if alive "$name"; then echo "$name: running ($pid)"; else echo "$name: not managed/running"; fi; done; }
+status(){ for name in tunnel app boost promotion; do if [[ "$name" == app ]] && curl -fsS --max-time 5 http://127.0.0.1:3000/api/health >/dev/null 2>&1; then if alive app; then echo "app: running ($pid), health endpoint reachable"; else echo "app: running (health endpoint reachable; PID tracking unavailable)"; fi; elif alive "$name"; then echo "$name: running ($pid)"; else echo "$name: not managed/running"; fi; done; }
 start(){
  if alive app || alive boost || alive tunnel; then echo "Managed services already exist; use restart or status."; return 1; fi
  if pgrep -f '[n]ext-server|[s]cripts/boost-worker.mjs|[s]cripts/promotion-worker.mjs' >/dev/null; then echo "Stop existing manually started ReachBoost processes first."; return 1; fi
