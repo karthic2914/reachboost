@@ -8,7 +8,11 @@
     "start": "next start",
     "lint": "eslint",
     "db:migrate": "node --env-file=.env.local scripts/init-db.mjs",
-    "worker:promotion": "node --env-file=.env.local scripts/promotion-worker.mjs"
+    "worker:promotion": "node --env-file=.env.local scripts/promotion-worker.mjs",
+    "reachboost:start": "bash scripts/reachboost.sh start",
+    "reachboost:stop": "bash scripts/reachboost.sh stop",
+    "reachboost:restart": "bash scripts/reachboost.sh restart",
+    "reachboost:status": "bash scripts/reachboost.sh status"
   },
   "dependencies": {
     "bootstrap": "^5.3.9",
