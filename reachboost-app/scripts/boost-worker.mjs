@@ -1,4 +1,5 @@
 import pg from "pg";
+import {selectDistribution} from "./distribution-selector.mjs";
 import {planAcquisition} from "./acquisition-planner.mjs";
 import {generatePromotion} from "./promotion-generator.mjs";
 import {youtubeAudience} from "./youtube-audience.mjs";
@@ -98,15 +99,20 @@ async function tick() {
     // Only exact messages explicitly preapproved in an active policy may be scheduled.
     let trackingReady=false;
     try{const u=new URL(process.env.REACHBOOST_PUBLIC_URL||"");trackingReady=u.protocol==="https:"&&!u.username&&!u.password&&!u.port&&u.hostname!=="localhost"&&!u.hostname.endsWith(".app.github.dev");}catch{}
-    if(trackingReady){
+    const accounts=(await client.query("SELECT id,token_expires_at FROM linkedin_accounts")).rows;
+    const policy=(await client.query("SELECT account_id,expires_at,revoked_at FROM acquisition_policies WHERE campaign_id=$1",[job.campaign_id])).rows[0];
+    const outcomes=(await client.query(`SELECT p.account_id,p.status,p.published_at,p.tracking_enabled,(SELECT count(*) FROM promotion_referrals r WHERE r.action_id=p.id AND r.clicked_at>=p.published_at AND r.clicked_at<p.published_at+interval '48 hours') AS referral_48h FROM promotion_actions p WHERE p.campaign_id=$1`,[job.campaign_id])).rows;
+    const distribution=selectDistribution({accounts,policy,promotions:outcomes,platform:job.platform,trackingReady});
+    await client.query("UPDATE content_intelligence SET metadata=metadata||$2::jsonb WHERE campaign_id=$1",[job.campaign_id,JSON.stringify({distribution})]);
+    if(distribution.selected){
       await client.query(`INSERT INTO promotion_actions(campaign_id,account_id,title,commentary,status,approved_at,tracking_enabled,acquisition_policy)
       SELECT p.campaign_id,p.account_id,v.message->>'title',v.message->>'commentary','approved',p.approved_at,true,true
       FROM acquisition_policies p JOIN linkedin_accounts a ON a.id=p.account_id
       CROSS JOIN LATERAL jsonb_array_elements(p.variants) WITH ORDINALITY v(message,position)
-      WHERE p.campaign_id=$1 AND p.revoked_at IS NULL AND p.expires_at>NOW() AND a.token_expires_at>NOW()
+      WHERE p.campaign_id=$1 AND p.account_id=$2 AND p.revoked_at IS NULL AND p.expires_at>NOW() AND a.token_expires_at>NOW()
       AND (SELECT count(*) FROM promotion_actions x WHERE x.campaign_id=p.campaign_id)<3
       AND NOT EXISTS(SELECT 1 FROM promotion_actions x WHERE x.campaign_id=p.campaign_id AND (x.status IN ('approved','processing','uncertain') OR (x.status='published' AND x.published_at>NOW()-interval '48 hours') OR x.commentary=v.message->>'commentary'))
-      ORDER BY v.position LIMIT 1 ON CONFLICT DO NOTHING`,[job.campaign_id]);
+      ORDER BY v.position LIMIT 1 ON CONFLICT DO NOTHING`,[job.campaign_id,distribution.selected.accountId]);
     }
     await client.query("UPDATE boost_jobs SET state='monitoring',next_run=NOW()+interval '1 hour',last_error=$2,updated_at=NOW() WHERE id=$1",[job.id,error]);
     await client.query("COMMIT");
