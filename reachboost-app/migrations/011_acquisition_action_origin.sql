@@ -1,0 +1,1 @@
+ALTER TABLE promotion_actions ADD COLUMN IF NOT EXISTS acquisition_policy BOOLEAN NOT NULL DEFAULT FALSE;
