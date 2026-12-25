@@ -7,7 +7,7 @@ export async function POST(request:NextRequest){
  if(!clientId||!redirect||!process.env.YOUTUBE_CLIENT_SECRET)return NextResponse.json({error:"YouTube OAuth configuration missing"},{status:503});
  const state=randomBytes(32).toString("hex");
  const url=new URL("https://accounts.google.com/o/oauth2/v2/auth");
- url.search=new URLSearchParams({client_id:clientId,redirect_uri:redirect,response_type:"code",scope:"https://www.googleapis.com/auth/youtube.force-ssl",access_type:"offline",prompt:"consent",state}).toString();
+ url.search=new URLSearchParams({client_id:clientId,redirect_uri:redirect,response_type:"code",scope:"https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly",access_type:"offline",prompt:"consent",state}).toString();
  const response=NextResponse.json({authorizationUrl:url.href});
  response.cookies.set("rb_youtube_state",state,{httpOnly:true,secure:true,sameSite:"lax",maxAge:600,path:"/api/auth/youtube"});
  return response;
