@@ -46,10 +46,13 @@ export async function POST(request: Request) {
           await client.query("ROLLBACK");
           return NextResponse.json({error:"Active LinkedIn account required"}, {status:400});
         }
-        const inserted = await client.query(`INSERT INTO promotion_actions(campaign_id,account_id,title,commentary,status,approved_at,tracking_enabled)
-          VALUES($1,$2,$3,$4,'approved',NOW(),$5) ON CONFLICT(campaign_id,channel,account_id) DO NOTHING RETURNING id,status`,
+        const previous = await client.query("SELECT id,status,published_at,commentary FROM promotion_actions WHERE campaign_id=$1 AND account_id=$2 AND channel=\'LinkedIn\' ORDER BY id DESC",[id,promotion.accountId]);
+        const last=previous.rows[0];
+        if(last && promotion.followUp===true && (previous.rows.length>=3 || last.status!=="published" || Date.now()-new Date(last.published_at).getTime()<172800000 || promotion.trackReferral!==true || previous.rows.some(p=>p.commentary===promotion.commentary.trim()))){await client.query("ROLLBACK");return NextResponse.json({error:"Follow-up requires a distinct approved message, referral tracking, 48-hour cooldown and fewer than three actions"},{status:409});}
+        const inserted = last && promotion.followUp!==true ? {rows:[last]} : await client.query(`INSERT INTO promotion_actions(campaign_id,account_id,title,commentary,status,approved_at,tracking_enabled)
+          VALUES($1,$2,$3,$4,'approved',NOW(),$5) ON CONFLICT DO NOTHING RETURNING id,status`,
           [id,promotion.accountId,promotion.title.trim(),promotion.commentary.trim(),promotion.trackReferral===true]);
-        action = inserted.rows[0] ?? (await client.query("SELECT id,status FROM promotion_actions WHERE campaign_id=$1 AND account_id=$2 AND channel='LinkedIn'",[id,promotion.accountId])).rows[0];
+        action = inserted.rows[0] ?? (await client.query("SELECT id,status FROM promotion_actions WHERE campaign_id=$1 AND account_id=$2 AND channel='LinkedIn' ORDER BY id DESC LIMIT 1",[id,promotion.accountId])).rows[0];
       }
       await client.query("COMMIT");
       return NextResponse.json({...job.rows[0],campaignId:id,promotion:action},{status:202});
