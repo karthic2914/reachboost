@@ -231,6 +231,33 @@ export default function Dashboard() {
     finally { setBusy(false); }
   }
 
+  const liveVideo = tab==="Overview" ? campaigns[0] : tab==="Distribution" ? campaigns.find(c=>c.id===selected) : undefined;
+  const liveId=liveVideo?.platform==="YouTube"?liveVideo.id:"";
+  const liveUrl=liveVideo?.platform==="YouTube"?liveVideo.url:"";
+  const [liveStatus,setLiveStatus]=useState("");
+  useEffect(()=>{
+    if(!storageToken||!ready||!liveId||!liveUrl)return;
+    let stopped=false,pending=false;
+    async function pollVideo(){
+      if(stopped||pending||document.visibilityState!=="visible")return;
+      pending=true;
+      try{
+        const response=await fetch("/api/stats?id="+encodeURIComponent(videoId(liveUrl)),{cache:"no-store"});
+        if(!response.ok)throw Error("Unavailable");
+        const stats:Stats=await response.json();
+        if(stopped)return;
+        if(typeof stats.views!=="number"||!Number.isFinite(Date.parse(stats.checkedAt)))throw Error("Invalid reading");
+        setCampaigns(previous=>previous.map(c=>c.id===liveId&&(!c.latest||Date.parse(stats.checkedAt)>=Date.parse(c.latest.checkedAt))?{...c,baseline:c.baseline??stats,latest:stats}:c));
+        setLiveStatus("YouTube checked · refreshes every 60 seconds");
+      }catch{if(!stopped)setLiveStatus("YouTube check unavailable · showing last reading");}
+      finally{pending=false;}
+    }
+    void pollVideo();
+    const timer=window.setInterval(()=>void pollVideo(),60000);
+    document.addEventListener("visibilitychange",pollVideo);
+    return()=>{stopped=true;window.clearInterval(timer);document.removeEventListener("visibilitychange",pollVideo);};
+  },[storageToken,ready,liveId,liveUrl]);
+
   const current = campaigns.find(c => c.id === selected);
   const tracked = campaigns.filter(c => c.latest);
   const views = tracked.reduce((sum, c) => sum + (c.latest?.views ?? 0), 0);
@@ -311,7 +338,7 @@ export default function Dashboard() {
           const image=c.latest?.thumbnail||(id?"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg":"");
           const figures:[string,number|null|undefined,number|null|undefined][]=c.platform==="YouTube"?[["Views",c.latest?.views,c.baseline?.views],["Likes",c.latest?.likes,c.baseline?.likes],["Comments",c.latest?.comments,c.baseline?.comments]]:[["Reach",c.manual?.reach,null],["Reactions",c.manual?.reactions,null],["Comments",c.manual?.comments,null]];
           return <><section className="card" aria-label="Newest content"><div className="card-body d-flex flex-wrap align-items-center gap-3"><div className="rb-content-thumb rb-overview-thumb" style={image?{backgroundImage:"url("+JSON.stringify(image)+")"}:undefined}>{!image&&<i className={"bi bi-"+c.platform.toLowerCase()}/>}</div><div className="me-auto" style={{minWidth:0}}><strong className="text-break">{c.topic}</strong><div className="small text-secondary">{c.platform}{c.latest?.checkedAt&&" · Checked "+new Date(c.latest.checkedAt).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</div></div>{c.platform==="YouTube"&&<button className="btn btn-outline-primary" disabled={busy} onClick={()=>void refresh(c)}>Check now</button>}<button className="btn btn-primary" disabled={busy} onClick={()=>void boostCampaign(c)}>Open Smart Boost <i className="bi bi-arrow-right"/></button></div></section>
-          <div className="rb-kpis">{figures.map(([label,value,first])=><section className="card" key={label}><div className="card-body"><small className="text-secondary">{label}</small><div className="rb-result-number">{value==null?"—":value.toLocaleString("en-GB")}</div><small className="text-secondary d-block mt-1">{value==null?"Not measured yet":first==null?"First reading":value===first?"No change since added":(value>first?"+":"")+(value-first).toLocaleString("en-GB")+" since added"}</small></div></section>)}<section className="card"><div className="card-body"><small className="text-secondary">Clicks from ReachBoost</small><div className="rb-result-number">{storageToken?clicks.toLocaleString("en-GB"):"—"}</div><small className="text-secondary d-block mt-1">On links ReachBoost shared</small></div></section></div></>;})():<section className="card"><div className="card-body">No content yet. Click New boost to add your first link.</div></section>}
+          {c.platform==="YouTube"&&storageToken&&<div className="small text-secondary" role="status">{liveStatus||"Automatic YouTube refresh every 60 seconds"} · YouTube counts may be delayed</div>}<div className="rb-kpis">{figures.map(([label,value,first])=><section className="card" key={label}><div className="card-body"><small className="text-secondary">{label}</small><div className="rb-result-number">{value==null?"—":value.toLocaleString("en-GB")}</div><small className="text-secondary d-block mt-1">{value==null?"Not measured yet":first==null?"First reading":value===first?"No change since added":(value>first?"+":"")+(value-first).toLocaleString("en-GB")+" since added"}</small></div></section>)}<section className="card"><div className="card-body"><small className="text-secondary">Clicks from ReachBoost</small><div className="rb-result-number">{storageToken?clicks.toLocaleString("en-GB"):"—"}</div><small className="text-secondary d-block mt-1">On links ReachBoost shared</small></div></section></div></>;})():<section className="card"><div className="card-body">No content yet. Click New boost to add your first link.</div></section>}
         {campaigns.length>1&&<Fold title={"All "+campaigns.length+" items together"} initial={false} className=""><div className="card-body"><small className="text-secondary d-block mb-2">Everything ReachBoost measures, added up. Not channel totals.</small><small className="text-secondary">{storageToken?analyticsSync||"Connecting to measurements…":"Sign in in Settings for automatic database updates."}</small>{platforms.filter(p=>campaigns.some(c=>c.platform===p)).map(p=>{const list=campaigns.filter(c=>c.platform===p);const readings=list.map(c=>c.latest?.views??c.manual?.reach).filter((v):v is number=>v!=null);const comparable=list.filter(c=>c.latest?.views!=null&&c.baseline?.views!=null);const change=comparable.reduce((n,c)=>n+(c.latest?.views??0)-(c.baseline?.views??0),0);return <div className="rb-result-row" key={p}><span><i className={"bi bi-"+p.toLowerCase()+" me-2"}/>{p}<small className="d-block">{p==="YouTube"?"Tracked videos · API readings":"Tracked posts · manual readings"}</small></span><div className="text-end"><strong>{readings.length?readings.reduce((n,v)=>n+v,0).toLocaleString():"—"} {p==="YouTube"?"video views":"post reach"}</strong><small className="d-block text-secondary">{comparable.length?(change>0?"+":"")+change+" views since baseline":"Growth unavailable"}</small></div></div>})}{tracked.length>0&&<div className="rb-result-row"><span>Likes, reactions and comments</span><strong>{(engagements+manualEngagements).toLocaleString("en-GB")}</strong></div>}</div></Fold>}
       </div>}
 
