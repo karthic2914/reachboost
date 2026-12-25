@@ -54,3 +54,6 @@ body {
   border-color: var(--brand-color);
   color: white;
 }
+
+/* Platform names double as icon names; websites use the globe. */
+.bi-website::before { content: "\f3ee"; }
