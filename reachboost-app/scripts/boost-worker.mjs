@@ -90,20 +90,21 @@ async function tick() {
       } catch { error = "YouTube measurement unavailable; will retry."; }
     }
     try {
-      const previous=await client.query("SELECT audience,metadata FROM content_intelligence WHERE campaign_id=$1",[job.campaign_id]);
+      const previous=await client.query("SELECT audience,metadata,opportunities FROM content_intelligence WHERE campaign_id=$1",[job.campaign_id]);
       const old=previous.rows[0]?.audience?.discovery;
       if(job.platform!=="YouTube"&&previous.rows[0]?.metadata?.keywordIntelligence)intelligence=keywordIntelligence({topic:job.topic});
-      if(!old||!Number.isFinite(Date.parse(old.checkedAt))||Date.now()-Date.parse(old.checkedAt)>=21600000||old.status==="unavailable"){
+      const emptyDiscovery=!previous.rows[0]?.opportunities?.length;
+      if(!old||old.engineVersion!==2||!Number.isFinite(Date.parse(old.checkedAt))||Date.now()-Date.parse(old.checkedAt)>=(emptyDiscovery||old.status!=="ready"?900000:21600000)){
         const publicTitle=previous.rows[0]?.metadata?.title;
         const queries=(priorOptimization?.nextQueries||intelligence.queries).filter(q=>intelligence.ranked.some(k=>k.phrase===q));
         const focused=job.platform==="YouTube"&&publicTitle?audienceQueries(publicTitle):[];
         const publicTerms=new Set(words(publicTitle));
         const relevant=queries.filter(q=>words(q).length>=2 && words(q).every(t=>publicTerms.has(t)));
-        const researchQueries=job.platform==="YouTube"?[...new Set([...relevant.slice(0,1),...focused])]:queries;
+        const researchQueries=job.platform==="YouTube"?[...new Set([...focused,...relevant.slice(0,1)])]:queries;
         if(job.platform==="YouTube"&&!publicTitle)throw Error("Waiting for public title");
         const discovery=await discoverAudience(researchQueries,job.platform==="YouTube"?[{phrase:publicTitle}]:intelligence.ranked,fetch,Date.now(),job.platform==="YouTube"?publicTitle:"");
         const {opportunities,...summary}=discovery;
-        await client.query(`INSERT INTO content_intelligence(campaign_id,metadata,audience,opportunities,analysis_status) VALUES($1,$2::jsonb,$3::jsonb,$4::jsonb,$5) ON CONFLICT(campaign_id) DO UPDATE SET metadata=content_intelligence.metadata||EXCLUDED.metadata,audience=content_intelligence.audience||EXCLUDED.audience,opportunities=CASE WHEN $5='discovery_unavailable' THEN content_intelligence.opportunities ELSE EXCLUDED.opportunities END,analysis_status=EXCLUDED.analysis_status,updated_at=NOW()`,[job.campaign_id,JSON.stringify({keywordIntelligence:intelligence}),JSON.stringify({discovery:summary,declaredAudience:job.target_audience||null,verifiedAudience:false}),JSON.stringify(opportunities),"discovery_"+discovery.status]);
+        await client.query(`INSERT INTO content_intelligence(campaign_id,metadata,audience,opportunities,analysis_status) VALUES($1,$2::jsonb,$3::jsonb,$4::jsonb,$5) ON CONFLICT(campaign_id) DO UPDATE SET metadata=content_intelligence.metadata||EXCLUDED.metadata,audience=content_intelligence.audience||EXCLUDED.audience,opportunities=CASE WHEN $5='discovery_unavailable' THEN content_intelligence.opportunities ELSE EXCLUDED.opportunities END,analysis_status=EXCLUDED.analysis_status,updated_at=NOW()`,[job.campaign_id,JSON.stringify({keywordIntelligence:intelligence}),JSON.stringify({discovery:{...summary,engineVersion:2},declaredAudience:job.target_audience||null,verifiedAudience:false}),JSON.stringify(opportunities),"discovery_"+discovery.status]);
         if(discovery.status!=="ready")error=[error,"Audience discovery "+discovery.status].filter(Boolean).join(" ");
       }
     } catch { error = [error,"Audience discovery unavailable; will retry."].filter(Boolean).join(" "); }
