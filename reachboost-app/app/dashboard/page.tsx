@@ -300,7 +300,10 @@ export default function Dashboard() {
       {/* </div></div>} */}
 
       {/* Campaign creation is retained and reused directly in Smart Boost. */}
-      {tab==="Distribution" && !current && <ContentList campaigns={campaigns} signedIn={storageToken} busy={busy} onOpen={c=>void boostCampaign(c)}/>}
+      {tab==="Distribution" && !current && <ContentList onPrepare={link=>{
+        setUrl(link);setPlatform("YouTube");setContent("");setAudience("");
+        document.getElementById("post-url")?.focus();
+      }} campaigns={campaigns} signedIn={storageToken} busy={busy} onOpen={c=>void boostCampaign(c)}/>}
       {tab==="Distribution" && !current && <div className="rb-create card"><div className="card-body">
         <form onSubmit={e=>{e.preventDefault();void launch();}}>
           <div className="rb-quick-form">

@@ -1,3 +1,4 @@
+import {scanChannel} from "./channel-engine.mjs";
 import pg from "pg";
 import {collectOwnerAnalytics} from "./youtube-owner-analytics.mjs";
 import {runDistribution,updateClickGoals} from "./distribution-cycle.mjs";
@@ -120,6 +121,7 @@ async function follow() {
   try { await followChannel(client); } finally { client.release(); }
 }
 while (!stopping) {
+  try { await scanChannel(pool); } catch { console.error("Channel analysis unavailable. Retrying."); }
   try { await follow(); } catch { console.error("Boost worker: the followed channel could not be checked; retrying."); }
   try { await tick(); } catch { console.error("Boost worker: database or processing unavailable; retrying."); }
   if (!stopping) await new Promise(resolve=>setTimeout(resolve,15000));
