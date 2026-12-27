@@ -4,11 +4,12 @@ import {collectOwnerAnalytics} from "./youtube-owner-analytics.mjs";
 import {runDistribution,updateClickGoals} from "./distribution-cycle.mjs";
 import {runMetadataPlan} from "./metadata-cycle.mjs";
 import {followChannel} from "./channel-follow.mjs";
+import {audienceQueries} from "./audience-strategy.mjs";
 import {planAcquisition} from "./acquisition-planner.mjs";
 import {generatePromotion} from "./promotion-generator.mjs";
 import {youtubeAudience} from "./youtube-audience.mjs";
 import {optimizeStrategy} from "./strategy-optimizer.mjs";
-import {keywordIntelligence,discoverAudience,relevance} from "./growth-intelligence.mjs";
+import {keywordIntelligence,discoverAudience,relevance,words} from "./growth-intelligence.mjs";
 const pool = new pg.Pool({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:5000,max:2});
 async function tick() {
   const client = await pool.connect();
@@ -93,7 +94,14 @@ async function tick() {
       const old=previous.rows[0]?.audience?.discovery;
       if(job.platform!=="YouTube"&&previous.rows[0]?.metadata?.keywordIntelligence)intelligence=keywordIntelligence({topic:job.topic});
       if(!old||!Number.isFinite(Date.parse(old.checkedAt))||Date.now()-Date.parse(old.checkedAt)>=21600000||old.status==="unavailable"){
-        const discovery=await discoverAudience((priorOptimization?.nextQueries||intelligence.queries).filter(q=>intelligence.ranked.some(k=>k.phrase===q)),intelligence.ranked,fetch,Date.now(),job.platform==="YouTube"?(previous.rows[0]?.metadata?.title||job.topic):"");
+        const publicTitle=previous.rows[0]?.metadata?.title;
+        const queries=(priorOptimization?.nextQueries||intelligence.queries).filter(q=>intelligence.ranked.some(k=>k.phrase===q));
+        const focused=job.platform==="YouTube"&&publicTitle?audienceQueries(publicTitle):[];
+        const publicTerms=new Set(words(publicTitle));
+        const relevant=queries.filter(q=>words(q).length>=2 && words(q).every(t=>publicTerms.has(t)));
+        const researchQueries=job.platform==="YouTube"?[...new Set([...relevant.slice(0,1),...focused])]:queries;
+        if(job.platform==="YouTube"&&!publicTitle)throw Error("Waiting for public title");
+        const discovery=await discoverAudience(researchQueries,job.platform==="YouTube"?[{phrase:publicTitle}]:intelligence.ranked,fetch,Date.now(),job.platform==="YouTube"?publicTitle:"");
         const {opportunities,...summary}=discovery;
         await client.query(`INSERT INTO content_intelligence(campaign_id,metadata,audience,opportunities,analysis_status) VALUES($1,$2::jsonb,$3::jsonb,$4::jsonb,$5) ON CONFLICT(campaign_id) DO UPDATE SET metadata=content_intelligence.metadata||EXCLUDED.metadata,audience=content_intelligence.audience||EXCLUDED.audience,opportunities=CASE WHEN $5='discovery_unavailable' THEN content_intelligence.opportunities ELSE EXCLUDED.opportunities END,analysis_status=EXCLUDED.analysis_status,updated_at=NOW()`,[job.campaign_id,JSON.stringify({keywordIntelligence:intelligence}),JSON.stringify({discovery:summary,declaredAudience:job.target_audience||null,verifiedAudience:false}),JSON.stringify(opportunities),"discovery_"+discovery.status]);
         if(discovery.status!=="ready")error=[error,"Audience discovery "+discovery.status].filter(Boolean).join(" ");
