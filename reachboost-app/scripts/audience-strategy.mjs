@@ -61,6 +61,11 @@ export function audienceFor(title) {
 
 // Prefer specific tools and skills over generic opening words. Keep within the existing query cap.
 export function audienceQueries(title) {
+  // Search for the audience's problem, not the entire video title.
+  if (/\b(ai|chatgpt|codex|copilot|claude)\b/i.test(title) &&
+      /\b(app|code|coding|debug\w*|programming|developer\w*)\b/i.test(title)) {
+    return ["ai coding", "copilot", "claude code"];
+  }
   const all = [...topicTerms(title)];
   const specific = all.filter(
     (t) =>
@@ -80,7 +85,7 @@ export function audienceQueries(title) {
     queries.push(specific.slice(0, 2), specific.slice(-2));
   queries.push(all.slice(0, 3));
   return [...new Set(queries.map((a) => a.join(" ").slice(0, 120)))].filter(
-    (q) => q.includes(" "),
+    (q) => q.length > 0,
   );
 }
 
