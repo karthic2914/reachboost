@@ -5,6 +5,7 @@ import { publisherSeen } from "../../lib/publisher-heartbeat";
 import { publicHttps } from "../../lib/content-url";
 import { fits } from "../../../scripts/acquisition-effectiveness.mjs";
 import { loadDistribution, trackingBase } from "../../../scripts/distribution-cycle.mjs";
+import { rankResearch, strategy } from "../../../scripts/audience-strategy.mjs";
 import { promotionVariants } from "../../../scripts/promotion-generator.mjs";
 
 type Variant = { title: string; commentary: string };
@@ -20,11 +21,16 @@ export async function GET(request: Request) {
   try {
     const loaded = await loadDistribution(pool, id);
     if (!loaded) return fail("Campaign not found.", 404);
-    const info = (await pool.query("SELECT c.topic,c.platform,c.content_title,(SELECT ci.metadata->'acquisition'->'opportunities' FROM content_intelligence ci WHERE ci.campaign_id=c.id) AS opportunities,(SELECT row_to_json(g) FROM campaign_goals g WHERE g.campaign_id=c.id AND g.metric='clicks') AS click_goal FROM campaigns c WHERE c.id=$1", [id])).rows[0];
+    const info = (await pool.query("SELECT c.topic,c.platform,c.content_title,ci.opportunities AS research,ci.audience->'discovery'->>'status' AS discovery,(SELECT ci.metadata->'acquisition'->'opportunities' FROM content_intelligence ci WHERE ci.campaign_id=c.id) AS opportunities,(SELECT row_to_json(g) FROM campaign_goals g WHERE g.campaign_id=c.id AND g.metric='clicks') AS click_goal FROM campaigns c LEFT JOIN content_intelligence ci ON ci.campaign_id=c.id WHERE c.id=$1", [id])).rows[0];
     const base = trackingBase();
     const labels = new Map(loaded.accounts.map((a: AccountRow) => [a.channel + ":" + a.id, a.label]));
     const policy = loaded.policy;
+    const subject = info.content_title || info.topic || "";
+    const audience = info.platform === "YouTube" && subject ? strategy(subject, loaded.promotions) : null;
+    const matches = audience ? rankResearch(subject, info.discovery === "unavailable" ? [] : info.research) : info.opportunities;
+
     return NextResponse.json({
+      audience: audience && { ...audience, discovery: info.discovery, selected: loaded.distribution.selected?.channel ?? null },
       trackingReady: !!base,
       publishing: Date.now() - publisherSeen() < 3 * 60000,
       state: loaded.distribution.state,
@@ -35,8 +41,8 @@ export async function GET(request: Request) {
       sources: loaded.effectiveness.sources,
       promotions: loaded.promotions.map((p: PromotionRow) => ({ id: String(p.id), channel: p.channel, key: p.channel === "Community" ? "Community:" + p.place_name.toLowerCase() : p.channel + ":" + (p.channel_account_id ?? p.account_id), label: p.place_name || labels.get(p.channel + ":" + (p.channel_account_id ?? p.account_id)) || p.channel, placeUrl: p.place_url, link: base && p.tracking_enabled ? new URL("/r/" + p.slug, base).href : null, status: p.status, error: p.last_error, message: p.commentary, publishedAt: p.published_at, postId: p.external_post_id, clicks: Number(p.clicks), tracked: p.tracking_enabled })),
       // Ranked by the background worker on shared topic words and intent.
-      suggestions: ((info.opportunities ?? []) as { title: string; url: string; platform: string; intent: string; matched: string[] }[]).filter(o => publicHttps(o.url) && !loaded.promotions.some((p: PromotionRow) => p.place_url === o.url && p.status !== "cancelled")).slice(0, 5).map(o => ({ title: o.title, url: o.url, platform: o.platform, intent: o.intent, matched: o.matched })),
-      drafts: promotionVariants({ title: info.content_title, topic: info.topic, platform: info.platform }).map(v => v.commentary),
+      suggestions: ((matches ?? []) as { title: string; url: string; platform: string; intent: string; score?: number; matched: string[] }[]).filter(o => publicHttps(o.url) && !loaded.promotions.some((p: PromotionRow) => p.place_url === o.url && p.status !== "cancelled")).slice(0, 5).map(o => ({ title: o.title, url: o.url, platform: o.platform, intent: o.intent, score: audience ? o.score : undefined, matched: o.matched })),
+      drafts: audience ? audience.drafts : promotionVariants({ title: info.content_title, topic: info.topic, platform: info.platform }).map(v => v.commentary),
     }, { headers: { "Cache-Control": "no-store" } });
   } catch { return fail("Results are unavailable. Run the database migration.", 503); }
 }
