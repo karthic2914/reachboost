@@ -1,25 +1,47 @@
 import { uploads } from "./public-uploads.mjs";
-import { words, keywordIntelligence } from "./growth-intelligence.mjs";
+import {
+  words,
+  topicTerms,
+  relevance,
+  bestDiscussion,
+} from "./growth-intelligence.mjs";
 
 const DAY = 86400000;
 const change = (now, before) =>
   Number.isFinite(now) && Number.isFinite(before) ? now - before : null;
-const terms = (v) =>
-  new Set(
-    words(v.title).filter(
-      (t) =>
-        !/^\d+$/.test(t) &&
-        ![
-          "tutorial",
-          "part",
-          "episode",
-          "guide",
-          "shorts",
-          "best",
-          "vs",
-        ].includes(t),
-    ),
+const terms = (v) => topicTerms(v.title);
+function suggestedTopic(v) {
+  const title = terms(v);
+  const tag = (v.tags || []).find(
+    (t) =>
+      topicTerms(t).size >= 2 &&
+      [...topicTerms(t)].some((term) => title.has(term)),
   );
+  return tag || [...title].slice(0, 5).join(" ") || v.title;
+}
+
+// Revalidate legacy reports on read without changing measurement baselines.
+export function cleanReport(report) {
+  if (!Array.isArray(report?.rows) || report.matchVersion === 2) return report;
+  const rows = report.rows.map((v) => {
+    const keep = v.related && relevance(v.title, v.related.title) > 0;
+    const stale = v.related && !keep;
+    return {
+      ...v,
+      discussion: bestDiscussion(v.title, [v.discussion]),
+      topic: v.search ? v.topic : suggestedTopic(v),
+      related: keep ? v.related : null,
+      ...(stale
+        ? {
+            draft: null,
+            action: "Review the audience before sharing.",
+            reason: v.hold ? v.reason : "Review audience",
+          }
+        : {}),
+    };
+  });
+  return { ...report, rows };
+}
 
 export function prioritize(
   videos,
@@ -40,6 +62,7 @@ export function prioritize(
       discussions: e.discussions || prior?.discussions,
     });
   }
+  const gain = (v) => change(v.views, old.get(v.id)?.views) ?? 0;
   const index = new Map();
   for (const v of videos) {
     for (const t of terms(v)) {
@@ -54,21 +77,12 @@ export function prioritize(
       const searches = (Array.isArray(signal?.searches) ? signal.searches : [])
         .map((s) => s?.[0])
         .filter((s) => typeof s === "string");
-      const keywords = keywordIntelligence({ ...v, searches });
+
       const actual = searches
         .map((s) => words(s).slice(0, 8).join(" "))
         .find(Boolean);
-      const topic = actual || keywords.queries[0] || v.title;
-      const discussion = (
-        Array.isArray(signal?.discussions) ? signal.discussions : []
-      ).find(
-        (d) =>
-          typeof d?.title === "string" &&
-          typeof d.url === "string" &&
-          /^https:\/\/(?:news\.ycombinator\.com\/item\?id=|stackoverflow\.com\/questions\/)\d+$/.test(
-            d.url,
-          ),
-      );
+      const topic = actual || suggestedTopic(v);
+      const discussion = bestDiscussion(v.title, signal?.discussions);
       const matches = new Map();
       for (const t of terms(v)) {
         const group = index.get(t);
@@ -78,9 +92,14 @@ export function prioritize(
       }
       const related = [...matches]
         .filter(([, n]) => n >= 2)
+        .map(([other]) => ({ other, score: relevance(v.title, other.title) }))
+        .filter((m) => m.score > 0)
         .sort(
-          ([a, x], [b, y]) => y - x || (b.views || 0) - (a.views || 0),
-        )[0]?.[0];
+          (a, b) =>
+            b.score - a.score ||
+            gain(b.other) - gain(a.other) ||
+            (b.other.views || 0) - (a.other.views || 0),
+        )[0]?.other;
       const delta = change(v.views, before?.views);
       const age = now - Date.parse(v.published);
       const recent = age >= 0 && age < 7 * DAY;
@@ -236,6 +255,7 @@ export async function scanChannel(
       /* A missing channel total should not discard video measurements. */
     }
     const report = {
+      matchVersion: 2,
       subscribers,
       subscriberChange: change(subscribers, row.engine_report.subscribers),
       previous: row.engine_checked,
