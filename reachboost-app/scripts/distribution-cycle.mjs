@@ -7,7 +7,7 @@ export function trackingBase(value=process.env.REACHBOOST_PUBLIC_URL||(process.e
 
 /** Everything needed to judge a campaign's places. Also used by the dashboard, so both always agree. */
 export async function loadDistribution(client,campaignId,{publicUrl,now=Date.now()}={}){
- const campaign=(await client.query("SELECT platform,growth_state,growth_ends_at FROM campaigns WHERE id=$1",[campaignId])).rows[0];
+ const campaign=(await client.query("SELECT c.platform,c.growth_state,c.growth_ends_at,ci.metadata->'growthPerformance'->'tracking' AS tracking FROM campaigns c LEFT JOIN content_intelligence ci ON ci.campaign_id=c.id WHERE c.id=$1",[campaignId])).rows[0];
  if(!campaign)return null;
  const accounts=(await client.query(`SELECT id,'LinkedIn' AS channel,display_name AS label,token_expires_at,NULL::timestamptz AS disabled_at FROM linkedin_accounts
   UNION ALL SELECT id,channel,handle,NULL,disabled_at FROM channel_accounts ORDER BY channel,id`)).rows;
@@ -22,7 +22,8 @@ export async function loadDistribution(client,campaignId,{publicUrl,now=Date.now
    FROM promotion_actions p JOIN campaigns c ON c.id=p.campaign_id
    WHERE p.campaign_id<>$1 AND c.platform='YouTube' AND p.channel IN ('LinkedIn','Bluesky','Mastodon')
    AND (p.status IN ('approved','processing','uncertain') OR (p.status='published' AND p.published_at>=now()-interval '30 days'))`,[campaignId])).rows : [];
- const distribution=selectDistribution({accounts,policy,promotions,history,platform:campaign.platform,trackingReady:!!trackingBase(publicUrl),now});
+ const trackingFailed=["redirect_failed","redirect_unavailable"].includes(campaign.tracking?.status)&&now-Date.parse(campaign.tracking.checkedAt)<2*3600000;
+ const distribution=selectDistribution({accounts,policy,promotions,history,platform:campaign.platform,trackingReady:!!trackingBase(publicUrl)&&!trackingFailed,now});
  return {campaign,accounts,policy,promotions,distribution,effectiveness:acquisitionEffectiveness(promotions,now)};
 }
 
@@ -50,3 +51,4 @@ export async function updateClickGoals(client){
  await client.query(`UPDATE campaign_goals g SET baseline=0,source='tracked_links',measured_at=NOW(),latest=(SELECT count(*) FROM promotion_referrals r JOIN promotion_actions p ON p.id=r.action_id WHERE p.campaign_id=g.campaign_id AND r.clicked_at>=c.growth_started_at AND (c.growth_ends_at IS NULL OR r.clicked_at<=c.growth_ends_at))
   FROM campaigns c WHERE c.id=g.campaign_id AND g.metric='clicks' AND c.growth_state='running'`);
 }
+

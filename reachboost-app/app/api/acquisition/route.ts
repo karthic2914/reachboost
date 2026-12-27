@@ -21,7 +21,7 @@ export async function GET(request: Request) {
   try {
     const loaded = await loadDistribution(pool, id);
     if (!loaded) return fail("Campaign not found.", 404);
-    const info = (await pool.query("SELECT c.topic,c.platform,c.content_title,ci.opportunities AS research,ci.audience->'discovery'->>'status' AS discovery,(SELECT ci.metadata->'acquisition'->'opportunities' FROM content_intelligence ci WHERE ci.campaign_id=c.id) AS opportunities,(SELECT row_to_json(g) FROM campaign_goals g WHERE g.campaign_id=c.id AND g.metric='clicks') AS click_goal FROM campaigns c LEFT JOIN content_intelligence ci ON ci.campaign_id=c.id WHERE c.id=$1", [id])).rows[0];
+    const info = (await pool.query("SELECT c.topic,c.platform,c.content_title,ci.opportunities AS research,ci.audience->'discovery'->>'status' AS discovery,ci.audience->'discovery' AS discovery_details,ci.metadata->'growthPerformance' AS performance,(SELECT ci.metadata->'acquisition'->'opportunities' FROM content_intelligence ci WHERE ci.campaign_id=c.id) AS opportunities,(SELECT row_to_json(g) FROM campaign_goals g WHERE g.campaign_id=c.id AND g.metric='clicks') AS click_goal FROM campaigns c LEFT JOIN content_intelligence ci ON ci.campaign_id=c.id WHERE c.id=$1", [id])).rows[0];
     const base = trackingBase();
     const labels = new Map(loaded.accounts.map((a: AccountRow) => [a.channel + ":" + a.id, a.label]));
     const policy = loaded.policy;
@@ -31,6 +31,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       audience: audience && { ...audience, discovery: info.discovery, selected: loaded.distribution.selected?.channel ?? null },
+      performance: info.performance ?? null,
+      discoveryDetails: info.discovery_details ?? null,
       trackingReady: !!base,
       publishing: Date.now() - publisherSeen() < 3 * 60000,
       state: loaded.distribution.state,
@@ -93,3 +95,4 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ revoked: true });
   } catch { return fail("The plan could not be stopped.", 503); }
 }
+

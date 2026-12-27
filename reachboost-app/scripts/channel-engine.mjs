@@ -4,8 +4,13 @@ import {
   words,
   topicTerms,
   relevance,
-  bestDiscussion,
+  audienceFit, researchPlatform,
 } from "./growth-intelligence.mjs";
+
+function bestDiscussion(title,items){
+ const match=(items||[]).filter(d=>researchPlatform(d?.url)&&audienceFit(title,d?.title)>0).sort((a,b)=>audienceFit(title,b.title)-audienceFit(title,a.title))[0];
+ return match?{title:match.title,url:match.url}:null;
+}
 
 const DAY = 86400000;
 const change = (now, before) =>
@@ -280,3 +285,4 @@ export async function scanChannel(
     );
   }
 }
+

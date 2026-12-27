@@ -12,7 +12,8 @@ type Audience = {
   measuring: boolean; quiet: boolean; until: string | null;
   requests: number | null; discovery: string | null;
 };
-type Data = { audience?: Audience; trackingReady: boolean; publishing: boolean; state: string; plan: { expiresAt: string; variants: { commentary: string }[] } | null; growthState: string; clickGoal: { target: number; latest: number | null } | null; destinations: Destination[]; sources: Source[]; promotions: Promotion[]; drafts: string[]; suggestions: Suggestion[] };
+type Performance = { metrics: { metric: string; target: number; change: number | null; remaining: number | null; source: string; status: string }[]; tracking: { status: string; checkedAt: string; httpStatus?: number } | null; conversion: { likes: number | null; comments: number | null; subscribersGained: number | null; subscribersLost: number | null; views: number | null; from: string | null; to: string | null }; actions: { stage: string; text: string }[] };
+type Data = { performance?: Performance | null; discoveryDetails?: { checkedAt: string; engineVersion?: number; sources: { source: string; status: string; returned?: number; matched?: number }[] } | null; audience?: Audience; trackingReady: boolean; publishing: boolean; state: string; plan: { expiresAt: string; variants: { commentary: string }[] } | null; growthState: string; clickGoal: { target: number; latest: number | null } | null; destinations: Destination[]; sources: Source[]; promotions: Promotion[]; drafts: string[]; suggestions: Suggestion[] };
 
 const states: Record<string, string> = {
   no_active_plan: "No plan is running.",
@@ -88,6 +89,7 @@ export default function AcquisitionPanel({ campaignId, title, onSettings, childr
       </section>)}
 
       {data.audience && <AudienceSummary audience={data.audience} data={data} />}
+      {data.audience && data.performance && <GrowthPerformance data={data.performance} />}
       <Plan key={data.plan?.expiresAt || "new"} data={data} busy={busy} onSettings={onSettings}
         onStart={(destinations, messages) => void run(async () => { await call("/api/acquisition", "POST", { campaignId, approved: true, destinations, days: 7, variants: messages.map(commentary => ({ title: title.slice(0, 200), commentary })) }); return "Started. You do not need to do anything else."; })}
         onStop={() => void run(async () => { await call("/api/acquisition?campaignId=" + campaignId, "DELETE"); return "Stopped. Queued posts were cancelled."; })} />
@@ -143,7 +145,7 @@ function Results({ data, busy, onShared, onCancel }: { data: Data; busy: boolean
 }
 
 const intents: Record<string, string> = { problem_solving: "Someone needs help", comparison: "People are comparing options", topic_interest: "Same topic" };
-const placeRules: Record<string, string> = { "Stack Overflow": "Answer the question fully first. Add your link only if it helps, and say it is yours.", "Hacker News": "Join in only if you add something new. Say that the link is yours." };
+const placeRules: Record<string, string> = { "DEV Community": "Read the discussion and contribute original, relevant help. Disclose your own link only when genuinely useful.", "Stack Overflow": "Answer the question fully first. Add your link only if it helps, and say it is yours.", "Hacker News": "Join in only if you add something new. Say that the link is yours." };
 
 function Suggestions({ items, disabled, onCreate }: { items: Suggestion[]; disabled: boolean; onCreate: (s: Suggestion) => void }) {
   if (!items.length) return null;
@@ -186,6 +188,7 @@ function AudienceSummary({ audience: a, data }: { audience: Audience; data: Data
           {a.measuring && a.until && <small>Measuring until {day(a.until)}</small>}
         </div>
       </div>
+      {data.discoveryDetails && <details className="mb-2"><summary>Discovery sources · {day(data.discoveryDetails.checkedAt)}</summary><ul className="mb-2">{data.discoveryDetails.sources?.map((s,i) => <li key={s.source+i}>{s.source}: {s.status === "ok" ? `${s.matched ?? "—"} relevant of ${s.returned ?? "—"} returned` : "Unavailable"}</li>)}</ul><small>Public research only. Relevance is not a guarantee of reach.</small></details>}
       <p className={styles.notice}><strong>Next step</strong> · {next}</p>
       {a.quiet && <p className="mt-2 mb-0">No clicks in 48 hours. Try another audience or a different opening. Automatic sharing stops on an account if its first two measured posts both get zero clicks.</p>}
       {data.plan && data.drafts.length > 0 && <details className="mt-2" open={a.quiet}>
@@ -203,6 +206,21 @@ function AudienceSummary({ audience: a, data }: { audience: Audience; data: Data
       <p className={styles.small}>Clicks do not confirm YouTube views. Public discussions are for research only. Check the group rules before sharing.</p>
     </div></section>
   );
+}
+
+function GrowthPerformance({data}: {data: Performance}) {
+  const c=data.conversion, t=data.tracking;
+  const measurement=(n:number|null)=>n==null?"Not reported":n.toLocaleString("en-GB");
+  const tracking: Record<string,string>={redirect_ok:"Public redirect verified (no click counted)",redirect_failed:"Redirect failed",redirect_unavailable:"Redirect not verified",configuration_missing:"Public URL missing",no_tracked_link:"No published tracked link"};
+  return <section className="card"><div className="card-body">
+    <h2>Organic growth performance</h2>
+    {t && <p><strong>Tracking:</strong> {tracking[t.status] || t.status} · {day(t.checkedAt)}</p>}
+    {data.metrics.length>0 && <div className="table-responsive"><table className={styles.table}><thead><tr><th>Target</th><th>Observed gain</th><th>Goal</th><th>Remaining</th></tr></thead><tbody>{data.metrics.map(m=><tr key={m.metric}><th scope="row">{m.metric}<small>{m.source}</small></th><td>{measurement(m.change)}</td><td>{measurement(m.target)}</td><td>{measurement(m.remaining)}</td></tr>)}</tbody></table></div>}
+    <h3 className="h6 mt-3">Video-level owner analytics {c.from && c.to && <small>({c.from} – {c.to})</small>}</h3>
+    <div className="row g-2 mb-3">{([["Likes",c.likes],["Comments",c.comments],["Subscribers gained",c.subscribersGained],["Subscribers lost",c.subscribersLost]] as [string,number|null][]).map(([label,value])=><div className="col-6 col-md-3" key={label}><small className="text-secondary">{label}</small><strong className="d-block">{measurement(value)}</strong></div>)}</div>
+    <h3 className="h6">Recommended actions</h3><ul className="mb-1">{data.actions.map((a,i)=><li key={i}><strong>{a.stage}:</strong> {a.text}</li>)}</ul>
+    <p className={styles.small}>YouTube owner reports may be delayed. These are observed results, not proof that any promotion caused growth. No automatic comments, likes or subscriptions.</p>
+  </div></section>;
 }
 
 function Plan({ data, busy, onStart, onStop, onSettings }: { data: Data; busy: boolean; onStart: (destinations: { channel: string; accountId: string }[], messages: string[]) => void; onStop: () => void; onSettings: () => void }) {
@@ -265,3 +283,4 @@ function Community({ disabled, onCreate }: { disabled: boolean; onCreate: (place
     </div></section>
   );
 }
+

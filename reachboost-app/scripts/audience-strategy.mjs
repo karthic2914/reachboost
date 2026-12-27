@@ -1,7 +1,7 @@
 import {
   topicTerms,
-  relevance,
-  bestDiscussion,
+  audienceFit,
+  researchPlatform,
 } from "./growth-intelligence.mjs";
 import { WINDOW } from "./acquisition-effectiveness.mjs";
 
@@ -60,11 +60,16 @@ export function audienceFor(title) {
 }
 
 // Prefer specific tools and skills over generic opening words. Keep within the existing query cap.
-export function audienceQueries(title) {
-  // Search for the audience's problem, not the entire video title.
-  if (/\b(ai|chatgpt|codex|copilot|claude)\b/i.test(title) &&
+export function audienceQueries(title,attempt=0) {
+  // Prefer the actual tools named in the title, never inject unrelated brands.
+  if (/\b(ai|chatgpt|codex|copilot|claude|cursor|gemini)\b/i.test(title) &&
       /\b(app|code|coding|debug\w*|programming|developer\w*)\b/i.test(title)) {
-    return ["ai coding", "copilot", "claude code"];
+    const terms=topicTerms(title);
+    const tools=["copilot","claude","chatgpt","codex","cursor","gemini","v0"].filter(t=>terms.has(t));
+    const primary= /\bdebug\w*\b/i.test(title) ? "ai coding debugging" : "ai coding";
+    const offset=tools.length?Math.max(0,attempt)%tools.length:0;
+    const rotated=[...tools.slice(offset),...tools.slice(0,offset)];
+    return [...new Set([primary,...rotated.slice(0,2).map(t=>t+" coding"),"ai coding"])].slice(0,3);
   }
   const all = [...topicTerms(title)];
   const specific = all.filter(
@@ -93,7 +98,9 @@ export function rankResearch(title, items, now = Date.now()) {
   const seen = new Set();
   return (Array.isArray(items) ? items : [])
     .flatMap((item) => {
-      const match = bestDiscussion(title, [item]);
+      const platform = researchPlatform(item?.url);
+      const fit = audienceFit(title, item?.title);
+      const match = platform && fit ? {title:item.title,url:item.url} : null;
       const age = now - Date.parse(item?.date);
       if (
         !match ||
@@ -112,16 +119,14 @@ export function rankResearch(title, items, now = Date.now()) {
       const words = topicTerms(title);
       const matched = [...topicTerms(match.title)].filter((w) => words.has(w));
       const score = Math.round(
-        75 * relevance(title, match.title) +
+        75 * fit +
           15 * (1 - age / (90 * 86400000)) +
           (intent === "topic_interest" ? 0 : 10),
       );
       return [
         {
           ...match,
-          platform: match.url.includes("stackoverflow.com/")
-            ? "Stack Overflow"
-            : "Hacker News",
+          platform,
           matched,
           score,
           intent,
@@ -152,7 +157,7 @@ export function strategy(title, actions, now = Date.now()) {
       .map((a) => a.commentary?.trim().toLowerCase()),
   );
   const drafts = hooks
-    .map((h) => h + "\n\n" + title.slice(0, 150))
+    .map((h, i) => h + "\n\n" + title.slice(0, 150) + ["\nWatch the video if this is a problem you are working on.","\nWatch and share your own approach if you find it useful.","\nWatch the video; subscribe if you want more on this topic."][i])
     .filter((m) => !used.has(m.toLowerCase()));
   if (quiet && drafts.length > 1) drafts.push(drafts.shift());
   return {
@@ -165,3 +170,4 @@ export function strategy(title, actions, now = Date.now()) {
     until: end ? new Date(end).toISOString() : null,
   };
 }
+

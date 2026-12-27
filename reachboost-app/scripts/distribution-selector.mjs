@@ -46,10 +46,9 @@ export function selectDistribution({accounts=[],policy=null,promotions=[],histor
  const tested=eligible.filter(c=>c.experiments>0).sort(byResult);
  const recent=promotions.some(p=>p.channel!=="Community"&&p.status==="published"&&now-Date.parse(p.published_at)<CAMPAIGN_GAP);
  const pending=promotions.some(p=>p.channel!=="Community"&&inflight.includes(p.status));
- // A first tracked experiment on an independent approved destination need not wait for another account.
- const fresh=untested.find(c=>!promotions.some(p=>destinationKey(p)===c.key&&p.status==="published"))||null;
- const choice=recent?fresh:(untested[0]||tested[0]||null);
- const cooling=recent&&!fresh;
+ // Keep a campaign-wide minimum interval even across independent accounts.
+ const choice=untested[0]||tested[0]||null;
+ const cooling=recent;
  const approved=candidates.filter(c=>c.approved);
  const stopped=approved.filter(c=>c.reason.startsWith("stopped"));
  const state=!live?"no_active_plan":!trackingReady?"tracking_unavailable":pending?"post_in_progress":cooling?"campaign_cooldown":!choice&&approved.some(c=>c.reason.startsWith("another video"))?"campaign_cooldown":choice?(untested.length?"exploring":"favouring_best_place"):approved.some(c=>c.reason==="failed post needs review")?"needs_review":approved.some(c=>c.reason==="measuring the latest post")?"measuring":approved.length&&stopped.length===approved.length?"all_places_unsuccessful":"plan_finished";
@@ -58,3 +57,4 @@ export function selectDistribution({accounts=[],policy=null,promotions=[],histor
   basis:!eligible.length?"no eligible authorized destination":eligible.length===1?"only eligible destination":untested.length?"untested for this video, ranked by earlier YouTube campaigns’ 48-hour referral requests per post":"observed 48-hour referral requests per experiment; not conversions",
   otherSurfaces:[{channel:"YouTube",destination:"community posts",eligible:false,reason:"No implemented authorized publishing endpoint"},{channel:"YouTube",destination:"public comments",eligible:false,reason:"Research only; no unsolicited promotional comments"},{channel:"Community",destination:"groups and third-party discussions",eligible:false,reason:"You post there yourself with a tracked link, after checking the rules"}]};
 }
+

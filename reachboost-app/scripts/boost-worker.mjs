@@ -1,7 +1,7 @@
 import {scanChannel} from "./channel-engine.mjs";
 import pg from "pg";
 import {collectOwnerAnalytics} from "./youtube-owner-analytics.mjs";
-import {runDistribution,updateClickGoals} from "./distribution-cycle.mjs";
+import {runDistribution,updateClickGoals,trackingBase} from "./distribution-cycle.mjs";
 import {runMetadataPlan} from "./metadata-cycle.mjs";
 import {followChannel} from "./channel-follow.mjs";
 import {audienceQueries} from "./audience-strategy.mjs";
@@ -9,7 +9,8 @@ import {planAcquisition} from "./acquisition-planner.mjs";
 import {generatePromotion} from "./promotion-generator.mjs";
 import {youtubeAudience} from "./youtube-audience.mjs";
 import {optimizeStrategy} from "./strategy-optimizer.mjs";
-import {keywordIntelligence,discoverAudience,relevance,words} from "./growth-intelligence.mjs";
+import {keywordIntelligence,discoverAudience,audienceFit,words} from "./growth-intelligence.mjs";
+import {checkReferral,growthPerformance} from "./growth-performance.mjs";
 const pool = new pg.Pool({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:5000,max:2});
 async function tick() {
   const client = await pool.connect();
@@ -17,13 +18,14 @@ async function tick() {
     await client.query("BEGIN");
     await updateClickGoals(client);
     await client.query(`UPDATE campaigns c SET growth_state=CASE WHEN EXISTS(SELECT 1 FROM campaign_goals g WHERE g.campaign_id=c.id) AND NOT EXISTS(SELECT 1 FROM campaign_goals g WHERE g.campaign_id=c.id AND (g.baseline IS NULL OR g.latest IS NULL OR g.latest-g.baseline<g.target)) THEN 'goal_achieved' ELSE 'completed' END,growth_finished_at=NOW() WHERE growth_state='running' AND ((growth_ends_at IS NOT NULL AND growth_ends_at<=NOW()) OR (EXISTS(SELECT 1 FROM campaign_goals g WHERE g.campaign_id=c.id) AND NOT EXISTS(SELECT 1 FROM campaign_goals g WHERE g.campaign_id=c.id AND (g.baseline IS NULL OR g.latest IS NULL OR g.latest-g.baseline<g.target))))`);
-    const {rows} = await client.query(`SELECT j.id,j.campaign_id,c.platform,c.post_url,c.topic,c.target_audience,c.growth_objectives FROM boost_jobs j JOIN campaigns c ON c.id=j.campaign_id WHERE j.state<>'paused' AND c.growth_state NOT IN ('goal_achieved','completed','paused','stopped') AND j.next_run<=NOW() ORDER BY j.next_run LIMIT 1 FOR UPDATE OF j SKIP LOCKED`);
+    const {rows} = await client.query(`SELECT j.id,j.campaign_id,c.platform,c.post_url,c.topic,c.target_audience,c.growth_objectives FROM boost_jobs j JOIN campaigns c ON c.id=j.campaign_id WHERE j.state<>'paused' AND c.growth_state NOT IN ('goal_achieved','completed','paused','stopped') AND (j.next_run<=NOW() OR (c.platform='YouTube' AND EXISTS(SELECT 1 FROM content_intelligence ci WHERE ci.campaign_id=c.id AND ci.audience->'discovery' IS NOT NULL AND COALESCE(ci.audience->'discovery'->>'engineVersion','')<>'3') AND j.updated_at<NOW()-interval '5 minutes')) ORDER BY j.next_run LIMIT 1 FOR UPDATE OF j SKIP LOCKED`);
     const job = rows[0];
     if (!job) { await client.query("COMMIT"); return; }
     const known=(await client.query("SELECT metadata->'optimization' AS optimization,metadata->'youtubeAnalytics'->'searchTerms' AS searches FROM content_intelligence WHERE campaign_id=$1",[job.campaign_id])).rows[0];
     const priorOptimization=known?.optimization,searches=(Array.isArray(known?.searches)?known.searches:[]).map(r=>String(r[0]));
     let intelligence=keywordIntelligence({topic:job.topic});
     // Monitoring alone never authorizes public directory publication.
+    let rapidDiscovery = false;
     let error = null; // Other platforms are measured through tracked link clicks.
     if (job.platform === "YouTube") {
       try {
@@ -76,7 +78,7 @@ async function tick() {
         let platformAudience=prior.rows[0]?.audience||null;
         if(!platformAudience||Date.now()-Date.parse(platformAudience.checkedAt)>=86400000){platformAudience=await youtubeAudience({videoId:id,visibility:searchVisibility,keywords:intelligence.ranked,key:process.env.YOUTUBE_API_KEY});}
         let youtubeAnalytics=prior.rows[0]?.owner_analytics||null;
-        if(!youtubeAnalytics||!Number.isFinite(Date.parse(youtubeAnalytics.checkedAt))||Date.now()-Date.parse(youtubeAnalytics.checkedAt)>=([youtubeAnalytics.traffic,youtubeAnalytics.watch,youtubeAnalytics.retention].some(r=>r?.status==="reported")?86400000:0)){youtubeAnalytics=await collectOwnerAnalytics({client,channelId:snippet.channelId,videoId:id});}
+        if(!youtubeAnalytics||!Number.isFinite(Date.parse(youtubeAnalytics.checkedAt))||Date.now()-Date.parse(youtubeAnalytics.checkedAt)>=([youtubeAnalytics.traffic,youtubeAnalytics.watch,youtubeAnalytics.retention].some(r=>r?.status==="reported")?86400000:3600000)){youtubeAnalytics=await collectOwnerAnalytics({client,channelId:snippet.channelId,videoId:id});}
         const sampled = searchVisibility?.samples?.filter(x=>x.status==="sampled") || [];
         const recommendations = [];
         if (!snippet.description?.trim()) recommendations.push({type:"description",reason:"Video description is empty",action:"Add an accurate summary of the video and its intended audience."});
@@ -94,34 +96,45 @@ async function tick() {
       const old=previous.rows[0]?.audience?.discovery;
       if(job.platform!=="YouTube"&&previous.rows[0]?.metadata?.keywordIntelligence)intelligence=keywordIntelligence({topic:job.topic});
       const emptyDiscovery=!previous.rows[0]?.opportunities?.length;
-      if(!old||old.engineVersion!==2||!Number.isFinite(Date.parse(old.checkedAt))||Date.now()-Date.parse(old.checkedAt)>=(emptyDiscovery||old.status!=="ready"?900000:21600000)){
+      rapidDiscovery=emptyDiscovery||old?.status!=="ready";
+      if(!old||old.engineVersion!==3||!Number.isFinite(Date.parse(old.checkedAt))||Date.now()-Date.parse(old.checkedAt)>=(emptyDiscovery||old.status!=="ready"?900000:21600000)){
         const publicTitle=previous.rows[0]?.metadata?.title;
         const queries=(priorOptimization?.nextQueries||intelligence.queries).filter(q=>intelligence.ranked.some(k=>k.phrase===q));
-        const focused=job.platform==="YouTube"&&publicTitle?audienceQueries(publicTitle):[];
+        const focused=job.platform==="YouTube"&&publicTitle?audienceQueries(publicTitle,(old?.attempt||0)):[];
         const publicTerms=new Set(words(publicTitle));
         const relevant=queries.filter(q=>words(q).length>=2 && words(q).every(t=>publicTerms.has(t)));
         const researchQueries=job.platform==="YouTube"?[...new Set([...focused,...relevant.slice(0,1)])]:queries;
         if(job.platform==="YouTube"&&!publicTitle)throw Error("Waiting for public title");
         const discovery=await discoverAudience(researchQueries,job.platform==="YouTube"?[{phrase:publicTitle}]:intelligence.ranked,fetch,Date.now(),job.platform==="YouTube"?publicTitle:"");
         const {opportunities,...summary}=discovery;
-        await client.query(`INSERT INTO content_intelligence(campaign_id,metadata,audience,opportunities,analysis_status) VALUES($1,$2::jsonb,$3::jsonb,$4::jsonb,$5) ON CONFLICT(campaign_id) DO UPDATE SET metadata=content_intelligence.metadata||EXCLUDED.metadata,audience=content_intelligence.audience||EXCLUDED.audience,opportunities=CASE WHEN $5='discovery_unavailable' THEN content_intelligence.opportunities ELSE EXCLUDED.opportunities END,analysis_status=EXCLUDED.analysis_status,updated_at=NOW()`,[job.campaign_id,JSON.stringify({keywordIntelligence:intelligence}),JSON.stringify({discovery:{...summary,engineVersion:2},declaredAudience:job.target_audience||null,verifiedAudience:false}),JSON.stringify(opportunities),"discovery_"+discovery.status]);
+        rapidDiscovery=!opportunities.length||discovery.status!=="ready";
+        console.info("Audience discovery v3:",discovery.status,"matches",opportunities.length,"sources",summary.sources.map(s=>s.source+":"+s.status).join(","));
+        await client.query(`INSERT INTO content_intelligence(campaign_id,metadata,audience,opportunities,analysis_status) VALUES($1,$2::jsonb,$3::jsonb,$4::jsonb,$5) ON CONFLICT(campaign_id) DO UPDATE SET metadata=content_intelligence.metadata||EXCLUDED.metadata,audience=content_intelligence.audience||EXCLUDED.audience,opportunities=CASE WHEN $5='discovery_unavailable' THEN content_intelligence.opportunities ELSE EXCLUDED.opportunities END,analysis_status=EXCLUDED.analysis_status,updated_at=NOW()`,[job.campaign_id,JSON.stringify({keywordIntelligence:intelligence}),JSON.stringify({discovery:{...summary,engineVersion:3,attempt:(old?.attempt||0)+1},declaredAudience:job.target_audience||null,verifiedAudience:false}),JSON.stringify(opportunities),"discovery_"+discovery.status]);
         if(discovery.status!=="ready")error=[error,"Audience discovery "+discovery.status].filter(Boolean).join(" ");
       }
     } catch { error = [error,"Audience discovery unavailable; will retry."].filter(Boolean).join(" "); }
     const evidence=(await client.query("SELECT metadata,opportunities,audience FROM content_intelligence WHERE campaign_id=$1",[job.campaign_id])).rows[0];
     if(evidence){
       const history=(await client.query("SELECT recorded_at,views,likes,comments,subscribers FROM analytics WHERE campaign_id=$1 AND source='youtube' ORDER BY recorded_at DESC LIMIT 168",[job.campaign_id])).rows;
-      const promotions=(await client.query("SELECT p.status,p.channel,p.published_at,p.tracking_enabled,p.commentary,(SELECT count(*) FROM promotion_referrals r WHERE r.action_id=p.id) AS referral_requests FROM promotion_actions p WHERE p.campaign_id=$1",[job.campaign_id])).rows;
+      const promotions=(await client.query("SELECT p.status,p.channel,p.published_at,p.tracking_enabled,p.commentary,p.slug,(SELECT count(*) FROM promotion_referrals r WHERE r.action_id=p.id) AS referral_requests,(SELECT count(*) FROM promotion_referrals r WHERE r.action_id=p.id AND r.clicked_at>=p.published_at AND r.clicked_at<p.published_at+interval '48 hours') AS referral_48h FROM promotion_actions p WHERE p.campaign_id=$1",[job.campaign_id])).rows;
       if(job.platform==="YouTube" && Array.isArray(evidence.opportunities)){
-        evidence.opportunities=evidence.opportunities.filter(o=>relevance(evidence.metadata?.title||job.topic,o?.title)>0);
+        evidence.opportunities=evidence.opportunities.filter(o=>audienceFit(evidence.metadata?.title||job.topic,o?.title)>0);
       }
       const optimization=optimizeStrategy({intelligence,visibility:evidence.metadata?.searchVisibility,opportunities:[...(evidence.audience?.discovery?.status==="unavailable"?[]:evidence.opportunities||[]),...(evidence.metadata?.youtubeAudience?.competitors||[]),...(evidence.metadata?.youtubeAudience?.questions||[]).map(q=>({title:q.question,tags:q.matchedTerms}))],history,promotions,objectives:Array.isArray(job.growth_objectives)?job.growth_objectives:[],previous:priorOptimization});
-      await client.query("UPDATE content_intelligence SET metadata=metadata||$2::jsonb,updated_at=NOW() WHERE campaign_id=$1",[job.campaign_id,JSON.stringify({optimization,acquisition:(()=>{const plan=planAcquisition({topic:job.topic,title:evidence.metadata?.title,opportunities:evidence.audience?.discovery?.status==="unavailable"?[]:evidence.opportunities||[],promotions,optimization});return {...plan,draft:generatePromotion({title:evidence.metadata?.title,topic:job.topic,plan,previous:promotions})};})()})]);
+      const goals=(await client.query("SELECT metric,target,baseline,latest FROM campaign_goals WHERE campaign_id=$1",[job.campaign_id])).rows;
+      const tracked=promotions.filter(p=>p.tracking_enabled&&p.status==="published").sort((a,b)=>Date.parse(b.published_at)-Date.parse(a.published_at))[0];
+      let tracking=evidence.metadata?.growthPerformance?.tracking;
+      if(!tracking||!Number.isFinite(Date.parse(tracking.checkedAt))||Date.now()-Date.parse(tracking.checkedAt)>=3600000||tracked&&tracking.status==="no_tracked_link"||!tracked&&tracking.status!=="no_tracked_link"){
+        tracking=await checkReferral({base:trackingBase(),slug:tracked?.slug,destination:job.post_url});
+        console.info("Referral health:",tracking.status,tracking.httpStatus||"");
+      }
+      const performance=growthPerformance({goals,promotions,analytics:evidence.metadata?.youtubeAnalytics,tracking});
+      await client.query("UPDATE content_intelligence SET metadata=metadata||$2::jsonb,updated_at=NOW() WHERE campaign_id=$1",[job.campaign_id,JSON.stringify({optimization,growthPerformance:performance,acquisition:(()=>{const plan=planAcquisition({topic:job.topic,title:evidence.metadata?.title,opportunities:evidence.audience?.discovery?.status==="unavailable"?[]:evidence.opportunities||[],promotions,optimization});return {...plan,draft:generatePromotion({title:evidence.metadata?.title,topic:job.topic,platform:job.platform,plan,previous:promotions})};})()})]);
     }
     // Only exact messages explicitly preapproved in an active policy may be scheduled.
     await runDistribution(client,job.campaign_id);
     if(job.platform==="YouTube")await runMetadataPlan(client,job.campaign_id);
-    await client.query("UPDATE boost_jobs SET state='monitoring',next_run=NOW()+interval '1 hour',last_error=$2,updated_at=NOW() WHERE id=$1",[job.id,error]);
+    await client.query("UPDATE boost_jobs SET state='monitoring',next_run=NOW()+($3::int*interval '1 minute'),last_error=$2,updated_at=NOW() WHERE id=$1",[job.id,error,rapidDiscovery?15:60]);
     await client.query("COMMIT");
   } catch { await client.query("ROLLBACK"); throw new Error("Worker transaction failed"); } finally {client.release();}
 }
@@ -139,3 +152,4 @@ while (!stopping) {
   if (!stopping) await new Promise(resolve=>setTimeout(resolve,15000));
 }
 await pool.end();
+
