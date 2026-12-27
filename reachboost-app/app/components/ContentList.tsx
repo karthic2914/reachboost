@@ -35,10 +35,16 @@ export default function ContentList<T extends Item>({ campaigns, signedIn, busy,
     finally { setSaving(false); }
   }
 
+  const trackedTitles = new Map<string, string>();
+  for (const campaign of campaigns) {
+    const id = campaign.platform === "YouTube" && videoId(campaign.url);
+    if (id && !trackedTitles.has(id)) trackedTitles.set(id, campaign.topic);
+  }
+
   return (
     <section className={"card " + styles.list} aria-labelledby="content-heading"><div className="card-body">
       <h2 id="content-heading">Your content</h2>
-      {signedIn && channels.map(c => <ChannelEngine key={c.channel_id} channel={c.channel_id} name={c.channel_title} disabled={busy} review={id=>{
+      {signedIn && channels.map(c => <ChannelEngine key={c.channel_id} channel={c.channel_id} name={c.channel_title} trackedTitles={trackedTitles} disabled={busy} review={id=>{
         const existing=campaigns.find(v=>v.platform==="YouTube" && videoId(v.url)===id);
         if(existing) onOpen(existing);
         else onPrepare("https://www.youtube.com/watch?v="+id);

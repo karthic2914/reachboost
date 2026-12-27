@@ -41,14 +41,23 @@ const metric = (total: Metric, change: Metric) =>
   (total?.toLocaleString() ?? "—") +
   (change == null ? "" : " (" + (change > 0 ? "+" : "") + change + ")");
 const watch = (id: string) => "https://www.youtube.com/watch?v=" + id;
+const normalize = (text: string) =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
 export default function ChannelEngine({
   channel,
   name,
+  trackedTitles,
   review,
   disabled,
 }: {
   channel: string;
   name: string;
+  trackedTitles: ReadonlyMap<string, string>;
   review: (id: string) => void;
   disabled: boolean;
 }) {
@@ -112,11 +121,24 @@ export default function ChannelEngine({
       .filter((v): v is Row => !!v),
     ...rows.filter((v) => !picks.includes(v.id)),
   ];
-  const matches = ordered.filter((v) =>
-    (v.title + " " + v.topic)
-      .toLowerCase()
-      .includes(filter.toLowerCase().trim()),
-  );
+  const query = normalize(filter);
+  const terms = query.split(" ");
+  const includesTerms = (text: string) => {
+    const value = normalize(text);
+    return terms.every((term) => value.includes(term));
+  };
+  const matches = query
+    ? ordered.filter((v) =>
+        includesTerms([v.title, v.topic, trackedTitles.get(v.id)].join(" ")),
+      )
+    : ordered;
+  const uploadIds = new Set(rows.map((v) => v.id));
+  const otherTracked =
+    query && !matches.length
+      ? Array.from(trackedTitles).filter(
+          ([id, title]) => !uploadIds.has(id) && includesTerms(title),
+        )
+      : [];
   return (
     <section
       className="border rounded-3 p-3 my-3 bg-light"
@@ -208,6 +230,13 @@ export default function ChannelEngine({
               >
                 {v.title}
               </a>
+              {query &&
+                trackedTitles.get(v.id) &&
+                trackedTitles.get(v.id) !== v.title && (
+                  <div className="small text-secondary">
+                    Tracked as {trackedTitles.get(v.id)}
+                  </div>
+                )}
               <p className="small my-2">
                 Views {metric(v.views, v.delta)} · Likes{" "}
                 {metric(v.likes, v.likeChange)} · Comments{" "}
@@ -295,7 +324,31 @@ export default function ChannelEngine({
               Show more ({matches.length - limit} remaining)
             </button>
           )}
-          {!!rows.length && !matches.length && <p>No matching uploads.</p>}
+          {!!rows.length &&
+            !matches.length &&
+            (otherTracked.length ? (
+              <div>
+                <p>Matches in your workspace outside this channel scan</p>
+                {otherTracked.map(([id, title]) => (
+                  <article
+                    key={id}
+                    className="rounded border bg-white p-3 mb-2"
+                  >
+                    <strong className="d-block">{title}</strong>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      className="btn btn-outline-primary btn-sm mt-2"
+                      onClick={() => review(id)}
+                    >
+                      Review tracked promotion
+                    </button>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <p>No matching uploads.</p>
+            ))}
         </>
       )}
     </section>
