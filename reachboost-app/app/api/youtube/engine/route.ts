@@ -1,3 +1,4 @@
+import { cleanReport } from "../../../../scripts/channel-engine.mjs";
 import { NextRequest, NextResponse } from "next/server";
 import { cookieName, validSession } from "../../../lib/workspace-session";
 import { pool } from "../../../lib/db";
@@ -29,9 +30,12 @@ async function handle(req: NextRequest, write: boolean) {
       [channel],
     );
     if (!result.rowCount) return fail("Connect this channel first.", 404);
-    return NextResponse.json(result.rows[0], {
-      headers: { "Cache-Control": "private, no-store" },
-    });
+    return NextResponse.json(
+      { ...result.rows[0], report: cleanReport(result.rows[0].report) },
+      {
+        headers: { "Cache-Control": "private, no-store" },
+      },
+    );
   } catch {
     return fail("Channel engine unavailable. Check database migrations.", 503);
   }
