@@ -1,3 +1,4 @@
+import { rotation, research } from "./channel-outreach.mjs";
 import { uploads } from "./public-uploads.mjs";
 import {
   words,
@@ -82,7 +83,11 @@ export function prioritize(
         .map((s) => words(s).slice(0, 8).join(" "))
         .find(Boolean);
       const topic = actual || suggestedTopic(v);
-      const discussion = bestDiscussion(v.title, signal?.discussions);
+      const discussion =
+        bestDiscussion(v.title, signal?.discussions) ||
+        (before?.researchedAt && now - before.researchedAt < 7 * DAY
+          ? bestDiscussion(v.title, [before.discussion])
+          : null);
       const matches = new Map();
       for (const t of terms(v)) {
         const group = index.get(t);
@@ -106,7 +111,7 @@ export function prioritize(
       const rising = delta > 0;
       const hold = !!signal?.hold;
       const reason = hold
-        ? "Already active or recently shared"
+        ? "Campaign on hold, active, finished or recently shared"
         : recent
           ? "New release"
           : rising
@@ -133,6 +138,7 @@ export function prioritize(
         hold,
         topic,
         search: !!actual,
+        researchedAt: before?.researchedAt || null,
         discussion: discussion
           ? { title: discussion.title, url: discussion.url }
           : null,
@@ -166,12 +172,7 @@ export function prioritize(
 }
 
 export function shortlist(rows, now) {
-  const ready = rows.filter((v) => !v.hold);
-  const older = ready.filter((v) => now - Date.parse(v.published) >= 30 * DAY);
-  const picks = ready.slice(0, 3);
-  if (older.length && !picks.some((v) => older.includes(v)))
-    picks[2] = older[Math.floor(now / DAY) % older.length];
-  return picks.map((v) => v.id);
+  return rotation(rows, [], now).map((v) => v.id);
 }
 
 // One API page per turn. A lease avoids holding a database lock over the network.
@@ -221,8 +222,10 @@ export async function scanChannel(
       ci.metadata->'youtubeAnalytics'->'searchTerms' AS searches,
       ci.metadata->'acquisition'->'opportunities' AS discussions,
       ci.metadata->'distribution'->'selected'->>'channel' AS place,
+      (c.growth_state IN ('paused','completed','goal_achieved','stopped') OR
+      EXISTS(SELECT 1 FROM acquisition_policies a WHERE a.campaign_id=c.id AND a.revoked_at IS NULL AND a.expires_at>now()) OR
       EXISTS(SELECT 1 FROM promotion_actions p WHERE p.campaign_id=c.id AND
-        (p.status IN ('approved','processing','uncertain') OR (p.status='published' AND p.published_at>now()-interval '7 days'))) AS hold,
+        (p.status IN ('approved','processing','uncertain') OR (p.status='published' AND p.published_at>now()-interval '7 days')))) AS hold,
       (SELECT count(*) FROM promotion_actions p JOIN promotion_referrals r ON r.action_id=p.id WHERE p.campaign_id=c.id) AS clicks
       FROM campaigns c LEFT JOIN content_intelligence ci ON ci.campaign_id=c.id WHERE c.platform='YouTube'`)
     ).rows;
@@ -254,13 +257,15 @@ export async function scanChannel(
     } catch {
       /* A missing channel total should not discard video measurements. */
     }
+    const picks = rotation(rows, row.engine_report.rows || [], now);
+    await research(picks, request, now);
     const report = {
       matchVersion: 2,
       subscribers,
       subscriberChange: change(subscribers, row.engine_report.subscribers),
       previous: row.engine_checked,
       rows,
-      picks: shortlist(rows, now),
+      picks: picks.map((v) => v.id),
     };
     await save(
       "engine_report=$3::jsonb,engine_checked=now(),engine_due=now()+interval '1 day',engine_progress=NULL,engine_error=NULL",

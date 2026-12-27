@@ -31,7 +31,7 @@ export async function GET(request: Request) {
       plan: policy && !policy.revoked_at && new Date(policy.expires_at) > new Date() ? { expiresAt: policy.expires_at, variants: policy.variants } : null,
       growthState: loaded.campaign.growth_state,
       clickGoal: info.click_goal,
-      destinations: loaded.distribution.candidates.filter(c => c.active || c.experiments).map(c => ({ key: c.key, channel: c.channel, accountId: c.accountId, label: labels.get(c.key) || c.channel, active: c.active, approved: c.approved, verdict: c.verdict, reason: c.reason })),
+      destinations: loaded.distribution.candidates.filter(c => c.active || c.experiments).map(c => ({ historyRate:c.historyRate, key: c.key, channel: c.channel, accountId: c.accountId, label: labels.get(c.key) || c.channel, active: c.active, approved: c.approved, verdict: c.verdict, reason: c.reason })),
       sources: loaded.effectiveness.sources,
       promotions: loaded.promotions.map((p: PromotionRow) => ({ id: String(p.id), channel: p.channel, key: p.channel === "Community" ? "Community:" + p.place_name.toLowerCase() : p.channel + ":" + (p.channel_account_id ?? p.account_id), label: p.place_name || labels.get(p.channel + ":" + (p.channel_account_id ?? p.account_id)) || p.channel, placeUrl: p.place_url, link: base && p.tracking_enabled ? new URL("/r/" + p.slug, base).href : null, status: p.status, error: p.last_error, message: p.commentary, publishedAt: p.published_at, postId: p.external_post_id, clicks: Number(p.clicks), tracked: p.tracking_enabled })),
       // Ranked by the background worker on shared topic words and intent.

@@ -16,12 +16,20 @@ export async function loadDistribution(client,campaignId,{publicUrl,now=Date.now
   (SELECT count(*) FROM promotion_referrals r WHERE r.action_id=p.id) AS clicks,
   (SELECT count(*) FROM promotion_referrals r WHERE r.action_id=p.id AND r.clicked_at>=p.published_at AND r.clicked_at<p.published_at+interval '48 hours') AS referral_48h
   FROM promotion_actions p WHERE p.campaign_id=$1 ORDER BY p.id`,[campaignId])).rows;
- const distribution=selectDistribution({accounts,policy,promotions,platform:campaign.platform,trackingReady:!!trackingBase(publicUrl),now});
+ // Compare other YouTube campaigns in this workspace using completed 48-hour windows.
+ const history=campaign.platform==="YouTube" ? (await client.query(`SELECT p.channel,p.account_id,p.channel_account_id,p.status,p.published_at,p.tracking_enabled,p.commentary,
+   (SELECT count(*) FROM promotion_referrals r WHERE r.action_id=p.id AND r.clicked_at>=p.published_at AND r.clicked_at<p.published_at+interval '48 hours') AS referral_48h
+   FROM promotion_actions p JOIN campaigns c ON c.id=p.campaign_id
+   WHERE p.campaign_id<>$1 AND c.platform='YouTube' AND p.channel IN ('LinkedIn','Bluesky','Mastodon')
+   AND (p.status IN ('approved','processing','uncertain') OR (p.status='published' AND p.published_at>=now()-interval '30 days'))`,[campaignId])).rows : [];
+ const distribution=selectDistribution({accounts,policy,promotions,history,platform:campaign.platform,trackingReady:!!trackingBase(publicUrl),now});
  return {campaign,accounts,policy,promotions,distribution,effectiveness:acquisitionEffectiveness(promotions,now)};
 }
 
 /** Queues at most one exact, preapproved message. Publishing rechecks the approval again. */
 export async function runDistribution(client,campaignId,options={}){
+ // The worker holds its transaction through insertion. Serialize the eligibility check across workers.
+ await client.query("SELECT pg_advisory_xact_lock(824611)");
  const loaded=await loadDistribution(client,campaignId,options);
  if(!loaded)return null;
  const {distribution,effectiveness}=loaded,choice=distribution.selected,nextExperiment=choice?.next||null;

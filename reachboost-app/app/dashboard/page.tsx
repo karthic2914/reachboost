@@ -52,7 +52,26 @@ export default function Dashboard() {
   const [busy, setBusy] = useState(false);
   const [storageToken, setStorageToken] = useState(false);
   const [password,setPassword]=useState("");
-  useEffect(()=>{let live=true;fetch("/api/auth/workspace",{cache:"no-store"}).then(r=>r.json()).then(d=>{if(live)setStorageToken(d.authenticated===true)}).catch(()=>{});return()=>{live=false}},[]);
+  const [sessionState,setSessionState]=useState<"loading"|"ready"|"failed">("loading");
+  const [campaignState,setCampaignState]=useState<"loading"|"ready"|"failed">("loading");
+  const [localFailed,setLocalFailed]=useState(false);
+  useEffect(()=>{
+    let live=true;
+    async function checkSession(){
+      try{
+        const response=await fetch("/api/auth/workspace",{cache:"no-store",signal:AbortSignal.timeout(15000)});
+        if(!response.ok)throw Error();
+        const data=await response.json();
+        if(typeof data?.authenticated!=="boolean")throw Error();
+        if(live){
+          setStorageToken(data.authenticated);
+          setSessionState("ready");
+        }
+      }catch{if(live)setSessionState("failed");}
+    }
+    void checkSession();
+    return()=>{live=false;};
+  },[]);
   async function signIn(){setError("");try{const r=await fetch("/api/auth/workspace",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password})});const d=await r.json();if(!r.ok)throw Error(d.error);setPassword("");setStorageToken(true);}catch(e){setError(e instanceof Error?e.message:"Sign-in failed");}}
   async function signOut(){await fetch("/api/auth/workspace",{method:"DELETE"});setStorageToken(false);window.location.reload();}
 
@@ -66,15 +85,16 @@ export default function Dashboard() {
   },[]);
   const [analyticsSync,setAnalyticsSync]=useState("");
   useEffect(()=>{
-    if(!storageToken||!ready)return;
+    if(!storageToken||(!ready&&!localFailed))return;
     let stopped=false;let pending=false;
     async function poll(){
       if(pending)return;pending=true;
       try{
-        const response=await fetch("/api/campaigns",{cache:"no-store"});
+        const response=await fetch("/api/campaigns",{cache:"no-store",signal:AbortSignal.timeout(20000)});
         if(!response.ok)throw Error("Measurement sync unavailable");
         const rows: (Workflow & {id:string;platform:Platform;post_url:string;topic:string;target_audience:string|null;created_at:string;view_growth?:ViewGrowth|null;baseline_reading?:Omit<Stats,"title">;latest_reading?:Omit<Stats,"title">})[]=await response.json();
         if(stopped)return;
+        if(!Array.isArray(rows))throw Error("Invalid campaign response");
         setCampaigns(previous=>{
           const next=rows.map(row=>{
             const old=previous.find(c=>c.id===String(row.id)||sameContent(c.url,row.post_url));
@@ -85,12 +105,18 @@ export default function Dashboard() {
           });
           return [...next,...previous.filter(c=>!next.some(n=>n.id===c.id||sameContent(n.url,c.url)))];
         });
+        setCampaignState("ready");
         setAnalyticsSync("Database checked "+new Date().toLocaleTimeString());
-      }catch{if(!stopped)setAnalyticsSync("Sync unavailable · showing last readings");}finally{pending=false;}
+      }catch{
+        if(!stopped){
+          setCampaignState(last=>last==="ready"?last:"failed");
+          setAnalyticsSync("Sync unavailable · showing last readings");
+        }
+      }finally{pending=false;}
     }
     void poll();const timer=window.setInterval(()=>void poll(),60000);
     return ()=>{stopped=true;window.clearInterval(timer);};
-  },[storageToken,ready]);
+  },[storageToken,ready,localFailed]);
   const [campaignFilter,setCampaignFilter] = useState("All");
   useEffect(()=>{if(!storageToken||!ready)return;const timer=window.setTimeout(()=>{void (async()=>{try{const saved=JSON.parse(localStorage.getItem("reachboost-campaigns-v1")||"[]") as Campaign[];for(const c of saved.filter(c=>!/^\d+$/.test(c.id))){await fetch("/api/campaigns",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({platform:c.platform,post_url:c.url,topic:c.topic,target_audience:c.audience})});}}catch{/* Existing browser campaigns remain available. */}})()},0);return()=>window.clearTimeout(timer)},[storageToken,ready]);
   const [objectives,setObjectives]=useState(["visibility","audience","engagement","followers"]);
@@ -122,6 +148,7 @@ export default function Dashboard() {
         setCampaigns(saved);
         setReady(true);
       } catch {
+        setLocalFailed(true);
         setError("Saved campaigns could not be loaded.");
       }
     }, 0);
@@ -178,22 +205,24 @@ export default function Dashboard() {
     }
   }
 
-  async function launch() {
+  async function launch(channelLink?:string) {
+    const input=channelLink || url;
+    const existing=channelLink ? campaigns.find(c=>sameContent(c.url,input)) : duplicateCampaign;
     setError(""); setNotice(""); setResults([]); setOpportunities([]); setDiscoveryWarning("");
-    const detected = detect(url);
-    if (!detected || (platform && platform !== detected)) { setError("Enter a valid HTTPS URL matching your platform."); return; }
+    const detected = detect(input);
+    if (!detected || (!channelLink && platform && platform !== detected)) { setError("Enter a valid HTTPS URL matching your platform."); return; }
     if (detected !== "YouTube" && !content.trim()) { setError("Enter a content topic."); return; }
-    if (detected === "YouTube" && !/^[A-Za-z0-9_-]{11}$/.test(videoId(url))) { setError("Enter a YouTube video URL."); return; }
-    if (duplicateCampaign) { await boostCampaign(duplicateCampaign); return; }
+    if (detected === "YouTube" && !/^[A-Za-z0-9_-]{11}$/.test(videoId(input))) { setError("Enter a YouTube video URL."); return; }
+    if (existing) { await boostCampaign(existing); return; }
     setBusy(true);
     try {
       let stats: Stats | undefined;
-      if (detected === "YouTube") { try { stats = await fetchStats(url); } catch (e) { if (!content.trim()) throw e; setError("Video statistics unavailable; continuing with promotion planning."); } }
+      if (detected === "YouTube") { try { stats = await fetchStats(input); } catch (e) { if (channelLink || !content.trim()) throw e; setError("Video statistics unavailable; continuing with promotion planning."); } }
       const topic = stats?.title?.slice(0, 200) || content.trim();
       const metadata = [stats?.title, ...(stats?.tags || [])].join(" ").toLowerCase();
       const suggestedAudience = /coding|programming|developer|javascript|software|web development/.test(metadata) ? "Software developers, web developers" + (/\bai\b|artificial intelligence/.test(metadata) ? ", AI enthusiasts" : "") : /\bai\b|artificial intelligence/.test(metadata) ? "AI enthusiasts" : /cooking|recipe|food/.test(metadata) ? "Home cooks and food enthusiasts" : /gaming|gameplay/.test(metadata) ? "Gaming enthusiasts" : "";
-      const targetAudience = audience.trim() || suggestedAudience;
-      const normalized = detected==="YouTube" ? "https://www.youtube.com/watch?v="+videoId(url) : url.trim();
+      const targetAudience = (!channelLink && audience.trim()) || suggestedAudience;
+      const normalized = detected==="YouTube" ? "https://www.youtube.com/watch?v="+videoId(input) : input.trim();
       let saved = {id:crypto.randomUUID(),post_url:normalized,topic,target_audience:targetAudience,created_at:new Date().toISOString(),already_exists:false};
       if(storageToken){
         const response = await fetch("/api/campaigns",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({platform:detected,post_url:normalized,topic,target_audience:targetAudience})});
@@ -259,6 +288,9 @@ export default function Dashboard() {
     return()=>{stopped=true;window.clearInterval(timer);document.removeEventListener("visibilitychange",pollVideo);};
   },[storageToken,ready,liveId,liveUrl]);
 
+  const initialLoading=(!ready&&!localFailed)||sessionState==="loading"||
+    (storageToken&&campaignState==="loading");
+  const initialFailure=sessionState==="failed"||(storageToken?campaignState==="failed":localFailed);
   const current = campaigns.find(c => c.id === selected);
   const tracked = campaigns.filter(c => c.latest);
   const views = tracked.reduce((sum, c) => sum + (c.latest?.views ?? 0), 0);
@@ -274,6 +306,18 @@ export default function Dashboard() {
         </nav>
       </aside>
       <div key={tab} className={"rb-main flex-grow-1 p-3 rb-"+tab.toLowerCase()} style={{minWidth:0}}>
+      {initialLoading ? (
+        <div className="d-flex flex-column align-items-center justify-content-center gap-3" style={{minHeight:"45vh"}} role="status">
+          <span className="spinner-border" style={{color:"#176c56"}} aria-hidden="true" />
+          <span className="text-secondary">Loading your dashboard…</span>
+        </div>
+      ) : initialFailure && !campaigns.length && tab!=="Settings" ? (
+        <div className="card p-4 align-items-center gap-3" role="alert">
+          <span>We couldn’t load your dashboard.</span>
+          <button type="button" className="btn btn-primary" onClick={()=>window.location.reload()}>Try again</button>
+        </div>
+      ) : <>
+      {initialFailure && <div className="alert alert-warning" role="alert">Dashboard sync unavailable. Saved data may be out of date. <button type="button" className="btn btn-link" onClick={()=>window.location.reload()}>Try again</button></div>}
       <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3">
         <div><div className="small text-secondary">WORKSPACE / {tab==="Distribution"?"SMART BOOST":tab.toUpperCase()}</div><h1 className="fw-bold mt-1 mb-1">{tab==="Overview"?"Overview":tab==="Distribution"?"Smart Boost":tab}</h1><p className="text-secondary mb-0">{tab==="Analytics"?"Compare measured campaign performance.":tab==="Distribution"?"Reach the right audience, not just bigger numbers.":tab==="Settings"?"Manage platform connections.":tab==="Campaigns"?"Manage and promote existing posts.":"Track, distribute and grow your content."}</p></div>
         {tab==="Overview"&&<button className="btn btn-primary" onClick={()=>{setSelected("");setTab("Distribution");}}><i className="bi bi-plus-lg me-2"/>New boost</button>}
@@ -300,10 +344,7 @@ export default function Dashboard() {
       {/* </div></div>} */}
 
       {/* Campaign creation is retained and reused directly in Smart Boost. */}
-      {tab==="Distribution" && !current && <ContentList onPrepare={link=>{
-        setUrl(link);setPlatform("YouTube");setContent("");setAudience("");
-        document.getElementById("post-url")?.focus();
-      }} campaigns={campaigns} signedIn={storageToken} busy={busy} onOpen={c=>void boostCampaign(c)}/>}
+      {tab==="Distribution" && !current && <ContentList onPrepare={link=>void launch(link)} campaigns={campaigns} signedIn={storageToken} busy={busy} onOpen={c=>void boostCampaign(c)}/>}
       {tab==="Distribution" && !current && <div className="rb-create card"><div className="card-body">
         <form onSubmit={e=>{e.preventDefault();void launch();}}>
           <div className="rb-quick-form">
@@ -355,6 +396,7 @@ export default function Dashboard() {
         {campaigns.map(c=>{const reach=c.latest?.views??c.manual?.reach;const engagement=c.latest?.likes!=null&&c.latest?.comments!=null?c.latest.likes+c.latest.comments:c.manual?c.manual.reactions+c.manual.comments:null;const growth=c.latest?.views!=null&&c.baseline?.views!=null?c.latest.views-c.baseline.views:null;return <tr key={c.id}><td style={{maxWidth:320}}><div className="d-flex align-items-center gap-2"><span className="rounded d-inline-flex align-items-center justify-content-center flex-shrink-0" style={{width:34,height:34,background:c.platform==="YouTube"?"#fef2f2":"#eff6ff",color:c.platform==="YouTube"?"#dc2626":"#0866ff"}}><i className={"bi bi-"+c.platform.toLowerCase()}/></span><div style={{minWidth:0}}><div className="fw-semibold small text-break" title={c.topic}>{c.topic}</div><small className="text-secondary">{c.platform}</small></div></div></td><td className="small">{reach?.toLocaleString()??"—"}</td><td className="small">{engagement?.toLocaleString()??"—"}</td><td className={"small "+(growth!=null&&growth>0?"text-success":growth!=null&&growth<0?"text-danger":"text-secondary")}>{growth==null?"—":(growth>0?"+":"")+growth.toLocaleString()}</td><td className="text-end text-nowrap"><a className="btn btn-sm btn-outline-secondary me-1" href={c.url} target="_blank" rel="noreferrer" title="Open original post" aria-label={"Open original post: "+c.topic}><i className="bi bi-box-arrow-up-right"/></a>{c.platform==="YouTube"&&<button disabled={busy} className="btn btn-sm btn-outline-secondary me-1" title="Refresh statistics" aria-label={"Refresh statistics: "+c.topic} onClick={()=>void refresh(c)}><i className="bi bi-arrow-clockwise"/></button>}<button disabled={busy} className="btn btn-sm btn-outline-primary" onClick={()=>void boostCampaign(c)}><i className="bi bi-rocket-takeoff me-1"/>Boost</button></td></tr>})}
         </tbody></table></div>}
       </div></div>}
+      </>}
       </div>
       <style jsx global>{`
         .rb-fold-toggle{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;background:transparent;border:0;text-align:left;color:inherit;font-size:15px}.rb-fold-toggle:hover{background:#edf2ed}.rb-fold-toggle:focus-visible{outline:2px solid #17654f;outline-offset:-3px}.rb-fold>[hidden]{display:none!important}.rb-fold>.card-body,.rb-fold>div>.card-body{padding-top:4px}.rb-fold{min-width:0;align-self:start;width:100%}.rb-workspace {background:#f6f5f1!important;color:#252c28;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}

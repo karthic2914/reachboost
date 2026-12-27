@@ -19,6 +19,7 @@ type Row = {
   draft: string | null;
   related: { id: string; title: string } | null;
   clicks: Metric;
+  research?: string;
   place?: string;
   discussion?: { title: string; url: string };
 };
@@ -138,9 +139,10 @@ export default function ChannelEngine({
         )}
       </div>
       <p className="small text-secondary my-2">
-        Reviews every public upload daily. No ads, automatic edits or new
-        publishing permissions. Pausing leaves existing approved campaigns
-        unchanged.
+        Reviews every public upload daily. Up to three picks are researched on
+        Hacker News and Stack Overflow. Review opens a campaign without
+        publishing. No ads, automatic edits or new publishing permissions.
+        Pausing leaves existing approved campaigns unchanged.
       </p>
       {error && (
         <div role="alert">
@@ -222,6 +224,15 @@ export default function ChannelEngine({
                   again before posting.
                 </p>
               )}
+              {v.research && !v.discussion && (
+                <p className="small text-secondary">
+                  {v.research === "empty"
+                    ? "No relevant public discussion found."
+                    : v.research === "insufficient"
+                      ? "Too few specific title words to search."
+                      : "Research incomplete. No verified match."}
+                </p>
+              )}
               {v.discussion && (
                 <p>
                   Audience research only ·{" "}
@@ -271,7 +282,7 @@ export default function ChannelEngine({
                 className="btn btn-outline-primary btn-sm mt-2"
                 onClick={() => review(v.id)}
               >
-                Review in Smart Boost
+                Review tracked promotion
               </button>
             </article>
           ))}
