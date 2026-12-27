@@ -1,8 +1,6 @@
-import {
-  bestDiscussion,
-  discoverAudience,
-  topicTerms,
-} from "./growth-intelligence.mjs";
+import { discoverAudience, topicTerms } from "./growth-intelligence.mjs";
+
+import { audienceQueries, rankResearch } from "./audience-strategy.mjs";
 
 const DAY = 86400000;
 
@@ -34,15 +32,15 @@ export async function research(picks, request, now) {
       v.research = "insufficient";
       continue;
     }
-    const phrase = terms.slice(0, 3).join(" ").slice(0, 120);
+
     const result = await discoverAudience(
-      [phrase],
+      audienceQueries(v.title).slice(0, 1),
       [{ phrase: v.title }],
       request,
       now,
       v.title,
     );
-    const match = bestDiscussion(v.title, result.opportunities);
+    const match = rankResearch(v.title, result.opportunities, now)[0];
     v.research = match
       ? "matched"
       : result.status === "ready"
