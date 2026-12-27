@@ -6,14 +6,19 @@ import styles from "./AcquisitionPanel.module.css";
 type Destination = { historyRate?: number | null; key: string; channel: string; accountId: string; label: string; active: boolean; approved: boolean; verdict: string; reason: string };
 type Source = { key: string; experiments: number; requests: number; requestsPerExperiment: number; verdict: string; verdictReason: string };
 type Promotion = { id: string; channel: string; key: string; label: string; placeUrl: string | null; link: string | null; status: string; error: string | null; message: string; publishedAt: string | null; postId: string | null; clicks: number; tracked: boolean };
-type Suggestion = { title: string; url: string; platform: string; intent: string; matched: string[] };
-type Data = { trackingReady: boolean; publishing: boolean; state: string; plan: { expiresAt: string; variants: { commentary: string }[] } | null; growthState: string; clickGoal: { target: number; latest: number | null } | null; destinations: Destination[]; sources: Source[]; promotions: Promotion[]; drafts: string[]; suggestions: Suggestion[] };
+type Suggestion = { score?: number; title: string; url: string; platform: string; intent: string; matched: string[] };
+type Audience = {
+  group: string; selected: string | null; channel: string | null;
+  measuring: boolean; quiet: boolean; until: string | null;
+  requests: number | null; discovery: string | null;
+};
+type Data = { audience?: Audience; trackingReady: boolean; publishing: boolean; state: string; plan: { expiresAt: string; variants: { commentary: string }[] } | null; growthState: string; clickGoal: { target: number; latest: number | null } | null; destinations: Destination[]; sources: Source[]; promotions: Promotion[]; drafts: string[]; suggestions: Suggestion[] };
 
 const states: Record<string, string> = {
   no_active_plan: "No plan is running.",
   tracking_unavailable: "Paused: tracked links need a permanent public address.",
   post_in_progress: "A post is queued or waiting for you to check it.",
-  campaign_cooldown: "Waiting for a posting window. Another YouTube campaign can reserve the same account for 48 hours.",
+  campaign_cooldown: "Waiting for a posting window. Check the account status below.",
   exploring: "Trying a place that has not been tested yet.",
   favouring_best_place: "Posting where you get the most clicks per post.",
   measuring: "Counting clicks for 48 hours before the next post.",
@@ -82,15 +87,17 @@ export default function AcquisitionPanel({ campaignId, title, onSettings, childr
         </div>
       </section>)}
 
+      {data.audience && <AudienceSummary audience={data.audience} data={data} />}
       <Plan key={data.plan?.expiresAt || "new"} data={data} busy={busy} onSettings={onSettings}
         onStart={(destinations, messages) => void run(async () => { await call("/api/acquisition", "POST", { campaignId, approved: true, destinations, days: 7, variants: messages.map(commentary => ({ title: title.slice(0, 200), commentary })) }); return "Started. You do not need to do anything else."; })}
         onStop={() => void run(async () => { await call("/api/acquisition?campaignId=" + campaignId, "DELETE"); return "Stopped. Queued posts were cancelled."; })} />
       {counted && results}
+          <Suggestions items={data.suggestions} disabled={busy || !data.trackingReady} onCreate={s => void run(async () => { await call("/api/promotions", "POST", { campaignId, place: (s.platform + ": " + s.title).slice(0, 120), placeUrl: s.url }); return "Link ready. Copy it from the results list."; })} />
       <details className={styles.more}>
         <summary>Details and extra tools</summary>
         <div className={styles.panel}>
           {!counted && results}
-          <Suggestions items={data.suggestions} disabled={busy || !data.trackingReady} onCreate={s => void run(async () => { await call("/api/promotions", "POST", { campaignId, place: (s.platform + ": " + s.title).slice(0, 120), placeUrl: s.url }); return "Link ready. Copy it from the results list."; })} />
+
           <Community disabled={busy || !data.trackingReady} onCreate={(place, placeUrl) => run(async () => { await call("/api/promotions", "POST", { campaignId, place, placeUrl }); return "Link ready. Copy it from the results list."; })} />
           {children}
         </div>
@@ -145,9 +152,55 @@ function Suggestions({ items, disabled, onCreate }: { items: Suggestion[]; disab
       <h2>Discussions about your topic</h2>
       <p className="text-secondary">Found automatically, best match first. Open one and read it before you decide. ReachBoost never posts here for you.</p>
       <ul className={styles.suggestions}>{items.map(s => <li key={s.url}>
-        <div><a href={s.url} target="_blank" rel="noreferrer">{s.title}</a><small>{s.platform} · {intents[s.intent] ?? "Same topic"} · Matches: {s.matched.slice(0, 5).join(", ")}</small>{placeRules[s.platform] && <small>{placeRules[s.platform]}</small>}</div>
+        <div><a href={s.url} target="_blank" rel="noreferrer">{s.title}</a><small>{s.platform} · {s.score != null && `Relevance ${s.score}/100 · `}{intents[s.intent] ?? "Same topic"} · Matches: {s.matched.slice(0, 5).join(", ")}</small>{placeRules[s.platform] && <small>{placeRules[s.platform]}</small>}</div>
         <button type="button" className="btn btn-outline-primary" disabled={disabled} onClick={() => onCreate(s)} aria-label={"Create a link for: " + s.title}>Create link</button>
       </li>)}</ul>
+    </div></section>
+  );
+}
+
+function AudienceSummary({ audience: a, data }: { audience: Audience; data: Data }) {
+  const [copyStatus, setCopyStatus] = useState("");
+  const active = data.destinations.filter(d => d.active);
+  const approved = active.filter(d => d.approved);
+  const closed = ["paused", "stopped", "completed", "goal_achieved"].includes(data.growthState);
+  const research = a.discovery === "unavailable" ? "Research unavailable"
+    : !a.discovery ? "Research pending"
+    : [data.suggestions.length + " new discussion matches", a.discovery === "partial" ? "partial results" : ""].filter(Boolean).join(" · ");
+  const next = closed ? "Campaign paused or ended."
+    : !data.trackingReady ? "Set up tracked links before sharing."
+    : !active.length ? "Connect a posting account below."
+    : !data.plan ? "Review the draft and choose an account below."
+    : !data.publishing ? "Publishing is offline."
+    : a.selected ? "Next eligible account on " + a.selected + ". Only approved messages can be sent."
+    : data.state === "campaign_cooldown" ? "Waiting for an eligible posting window."
+    : states[data.state] || "Review account availability below.";
+  return (
+    <section className="card" aria-label="Audience acquisition"><div className="card-body">
+      <div className={styles.head}><h2>Audience acquisition</h2><span>{research}</span></div>
+      <div className="row g-3 mb-3">
+        <div className="col-md-4"><small className="text-secondary">Suggested audience</small><strong className="d-block">{a.group}</strong></div>
+        <div className="col-md-4"><small className="text-secondary">Approved accounts</small><strong className="d-block">{approved.map(d => d.channel + " · " + d.label).join(", ") || "None"}</strong></div>
+        <div className="col-md-4"><small className="text-secondary">Latest tracked post · first 48 hours</small>
+          <strong className="d-block">{a.channel ? a.channel + " · " + (a.requests == null ? "No measurement" : a.requests + " link clicks") : "No tracked post yet"}</strong>
+          {a.measuring && a.until && <small>Measuring until {day(a.until)}</small>}
+        </div>
+      </div>
+      <p className={styles.notice}><strong>Next step</strong> · {next}</p>
+      {a.quiet && <p className="mt-2 mb-0">No clicks in 48 hours. Try another audience or a different opening. Automatic sharing stops on an account if its first two measured posts both get zero clicks.</p>}
+      {data.plan && data.drafts.length > 0 && <details className="mt-2" open={a.quiet}>
+        <summary>{a.quiet ? "Alternative draft for review" : "Preview a suggested post"}</summary>
+        <p className="mt-2" style={{whiteSpace:"pre-line"}}>{data.drafts[0]}</p>
+        <div className={styles.actions}>
+          <button className="btn btn-sm btn-outline-primary" type="button" onClick={async () => {
+            try { await navigator.clipboard.writeText(data.drafts[0]); setCopyStatus("Copied. Add a tracked link before sharing."); }
+            catch { setCopyStatus("Select and copy the text above."); }
+          }}>Copy draft</button>
+          <span role="status">{copyStatus}</span>
+        </div>
+        <small>Suggestion only. Your approved messages stay unchanged.</small>
+      </details>}
+      <p className={styles.small}>Clicks do not confirm YouTube views. Public discussions are for research only. Check the group rules before sharing.</p>
     </div></section>
   );
 }
@@ -155,8 +208,8 @@ function Suggestions({ items, disabled, onCreate }: { items: Suggestion[]; disab
 function Plan({ data, busy, onStart, onStop, onSettings }: { data: Data; busy: boolean; onStart: (destinations: { channel: string; accountId: string }[], messages: string[]) => void; onStop: () => void; onSettings: () => void }) {
   const available = data.destinations.filter(d => d.active);
   const [chosen, setChosen] = useState<string[]>(available.map(d => d.key));
-  const [messages, setMessages] = useState(() => data.drafts.slice(0, 2));
-  const [editing, setEditing] = useState(false);
+  const [messages, setMessages] = useState(() => data.drafts.length ? data.drafts.slice(0, 2) : [""]);
+  const [editing, setEditing] = useState(!data.drafts.length);
   const selected = available.filter(d => chosen.includes(d.key));
   const filled = messages.map(m => m.trim()).filter(Boolean);
   const strictest = Math.min(...selected.map(d => limits[d.channel] ?? 3000), 3000);

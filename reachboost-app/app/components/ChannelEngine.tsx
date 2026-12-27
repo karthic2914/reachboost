@@ -1,4 +1,5 @@
 "use client";
+import { audienceFor } from "../../scripts/audience-strategy.mjs";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type Metric = number | null;
@@ -246,6 +247,7 @@ export default function ChannelEngine({
               <div>
                 {v.search ? "Viewer search" : "Suggested topic"} · {v.topic}
               </div>
+              <div>Suggested audience · {audienceFor(v.title).group}</div>
               <p className="mb-1">{v.action}</p>
               {v.place && (
                 <p>
