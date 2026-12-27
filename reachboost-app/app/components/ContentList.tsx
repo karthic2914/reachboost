@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import OrganicPlanner from "./OrganicPlanner";
 import styles from "./ContentList.module.css";
 
 type Item = { id: string; platform: string; url: string; topic: string; latest?: { views: number | null }; baseline?: { views: number | null }; manual?: { reach: number }; workflow?: { tracked_clicks?: number } };
@@ -36,6 +37,7 @@ export default function ContentList<T extends Item>({ campaigns, signedIn, busy,
   return (
     <section className={"card " + styles.list} aria-labelledby="content-heading"><div className="card-body">
       <h2 id="content-heading">Your content</h2>
+      {signedIn && channels.map(c => <OrganicPlanner key={c.channel_id} channel={c.channel_id} name={c.channel_title}/>)}
       {channels.map(c => <div key={c.channel_id} className={styles.channel}>
         <div><strong>{c.channel_title}</strong><small>{c.follow_error ? c.follow_error + " Trying again within the hour." : c.follow ? "New public videos are added automatically." : "Follow your channel to add your latest 10 videos and every new one. Nothing is posted."}</small></div>
         <button type="button" className={"btn " + (c.follow ? "btn-outline-secondary" : "btn-primary")} disabled={saving} onClick={() => void follow(c, !c.follow)}>{c.follow ? "Stop following" : "Follow my channel"}</button>
