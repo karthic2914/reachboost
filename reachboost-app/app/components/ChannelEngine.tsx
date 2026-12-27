@@ -15,6 +15,7 @@ type Row = {
   search: boolean;
   reason: string;
   action: string;
+  hold?: boolean;
   draft: string | null;
   related: { id: string; title: string } | null;
   clicks: Metric;
@@ -231,7 +232,7 @@ export default function ChannelEngine({
               )}
               {v.related && (
                 <div>
-                  Related ·{" "}
+                  Related upload ·{" "}
                   <a
                     href={watch(v.related.id)}
                     target="_blank"
@@ -239,6 +240,23 @@ export default function ChannelEngine({
                   >
                     {v.related.title}
                   </a>
+                  {!v.hold && v.draft && (
+                    <details className="my-2">
+                      <summary>Prepare a link for the related upload</summary>
+                      <p>
+                        After checking the fit, add this line to the description
+                        of “{v.related.title}”.
+                      </p>
+                      <textarea
+                        aria-label={"Watch next link for " + v.title}
+                        className="form-control"
+                        rows={3}
+                        readOnly
+                        onFocus={(e) => e.currentTarget.select()}
+                        value={"Watch next — " + v.title + "\n" + watch(v.id)}
+                      />
+                    </details>
+                  )}
                 </div>
               )}
               {v.draft && (

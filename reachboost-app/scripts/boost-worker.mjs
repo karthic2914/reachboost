@@ -8,7 +8,7 @@ import {planAcquisition} from "./acquisition-planner.mjs";
 import {generatePromotion} from "./promotion-generator.mjs";
 import {youtubeAudience} from "./youtube-audience.mjs";
 import {optimizeStrategy} from "./strategy-optimizer.mjs";
-import {keywordIntelligence,discoverAudience} from "./growth-intelligence.mjs";
+import {keywordIntelligence,discoverAudience,relevance} from "./growth-intelligence.mjs";
 const pool = new pg.Pool({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:5000,max:2});
 async function tick() {
   const client = await pool.connect();
@@ -93,7 +93,7 @@ async function tick() {
       const old=previous.rows[0]?.audience?.discovery;
       if(job.platform!=="YouTube"&&previous.rows[0]?.metadata?.keywordIntelligence)intelligence=keywordIntelligence({topic:job.topic});
       if(!old||!Number.isFinite(Date.parse(old.checkedAt))||Date.now()-Date.parse(old.checkedAt)>=21600000||old.status==="unavailable"){
-        const discovery=await discoverAudience((priorOptimization?.nextQueries||intelligence.queries).filter(q=>intelligence.ranked.some(k=>k.phrase===q)),intelligence.ranked);
+        const discovery=await discoverAudience((priorOptimization?.nextQueries||intelligence.queries).filter(q=>intelligence.ranked.some(k=>k.phrase===q)),intelligence.ranked,fetch,Date.now(),job.platform==="YouTube"?(previous.rows[0]?.metadata?.title||job.topic):"");
         const {opportunities,...summary}=discovery;
         await client.query(`INSERT INTO content_intelligence(campaign_id,metadata,audience,opportunities,analysis_status) VALUES($1,$2::jsonb,$3::jsonb,$4::jsonb,$5) ON CONFLICT(campaign_id) DO UPDATE SET metadata=content_intelligence.metadata||EXCLUDED.metadata,audience=content_intelligence.audience||EXCLUDED.audience,opportunities=CASE WHEN $5='discovery_unavailable' THEN content_intelligence.opportunities ELSE EXCLUDED.opportunities END,analysis_status=EXCLUDED.analysis_status,updated_at=NOW()`,[job.campaign_id,JSON.stringify({keywordIntelligence:intelligence}),JSON.stringify({discovery:summary,declaredAudience:job.target_audience||null,verifiedAudience:false}),JSON.stringify(opportunities),"discovery_"+discovery.status]);
         if(discovery.status!=="ready")error=[error,"Audience discovery "+discovery.status].filter(Boolean).join(" ");
@@ -103,6 +103,9 @@ async function tick() {
     if(evidence){
       const history=(await client.query("SELECT recorded_at,views,likes,comments,subscribers FROM analytics WHERE campaign_id=$1 AND source='youtube' ORDER BY recorded_at DESC LIMIT 168",[job.campaign_id])).rows;
       const promotions=(await client.query("SELECT p.status,p.channel,p.published_at,p.tracking_enabled,p.commentary,(SELECT count(*) FROM promotion_referrals r WHERE r.action_id=p.id) AS referral_requests FROM promotion_actions p WHERE p.campaign_id=$1",[job.campaign_id])).rows;
+      if(job.platform==="YouTube" && Array.isArray(evidence.opportunities)){
+        evidence.opportunities=evidence.opportunities.filter(o=>relevance(evidence.metadata?.title||job.topic,o?.title)>0);
+      }
       const optimization=optimizeStrategy({intelligence,visibility:evidence.metadata?.searchVisibility,opportunities:[...(evidence.audience?.discovery?.status==="unavailable"?[]:evidence.opportunities||[]),...(evidence.metadata?.youtubeAudience?.competitors||[]),...(evidence.metadata?.youtubeAudience?.questions||[]).map(q=>({title:q.question,tags:q.matchedTerms}))],history,promotions,objectives:Array.isArray(job.growth_objectives)?job.growth_objectives:[],previous:priorOptimization});
       await client.query("UPDATE content_intelligence SET metadata=metadata||$2::jsonb,updated_at=NOW() WHERE campaign_id=$1",[job.campaign_id,JSON.stringify({optimization,acquisition:(()=>{const plan=planAcquisition({topic:job.topic,title:evidence.metadata?.title,opportunities:evidence.audience?.discovery?.status==="unavailable"?[]:evidence.opportunities||[],promotions,optimization});return {...plan,draft:generatePromotion({title:evidence.metadata?.title,topic:job.topic,plan,previous:promotions})};})()})]);
     }
