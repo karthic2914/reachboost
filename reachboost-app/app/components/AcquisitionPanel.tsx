@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import styles from "./AcquisitionPanel.module.css";
 
-type Destination = { key: string; channel: string; accountId: string; label: string; active: boolean; approved: boolean; verdict: string; reason: string };
+type Destination = { historyRate?: number | null; key: string; channel: string; accountId: string; label: string; active: boolean; approved: boolean; verdict: string; reason: string };
 type Source = { key: string; experiments: number; requests: number; requestsPerExperiment: number; verdict: string; verdictReason: string };
 type Promotion = { id: string; channel: string; key: string; label: string; placeUrl: string | null; link: string | null; status: string; error: string | null; message: string; publishedAt: string | null; postId: string | null; clicks: number; tracked: boolean };
 type Suggestion = { title: string; url: string; platform: string; intent: string; matched: string[] };
@@ -13,7 +13,7 @@ const states: Record<string, string> = {
   no_active_plan: "No plan is running.",
   tracking_unavailable: "Paused: tracked links need a permanent public address.",
   post_in_progress: "A post is queued or waiting for you to check it.",
-  campaign_cooldown: "Resting for 24 hours between posts.",
+  campaign_cooldown: "Waiting for a posting window. Another YouTube campaign can reserve the same account for 48 hours.",
   exploring: "Trying a place that has not been tested yet.",
   favouring_best_place: "Posting where you get the most clicks per post.",
   measuring: "Counting clicks for 48 hours before the next post.",
@@ -177,6 +177,7 @@ function Plan({ data, busy, onStart, onStop, onSettings }: { data: Data; busy: b
   return (
     <section className="card"><div className="card-body">
       <h2>{messages.length === 1 ? "Your post is ready" : "Your posts are ready"}</h2>
+      {available.some(d=>d.historyRate!=null) && <p className={styles.small}>Earlier YouTube campaigns · Average referral requests per post during the first 48 hours, from the last 30 days. {available.map(d=>d.label+" ("+d.channel+") "+(d.historyRate==null?"unmeasured":d.historyRate.toFixed(1))).join(" · ")}. Requests do not confirm views.</p>}
       {editing ? <>
         <fieldset className={styles.choices}><legend>Post to</legend>{available.map(d => <label key={d.key}><input type="checkbox" className="form-check-input" checked={chosen.includes(d.key)} onChange={e => setChosen(old => e.target.checked ? [...old, d.key] : old.filter(k => k !== d.key))} /><i className={"bi bi-" + icons[d.channel]} aria-hidden="true" />{d.label}</label>)}</fieldset>
         {messages.map((message, i) => <div key={i} className={styles.message}>
