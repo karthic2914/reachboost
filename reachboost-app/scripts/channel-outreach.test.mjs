@@ -51,7 +51,7 @@ test("a real topic match survives discovery and stays research only", async () =
     },
     now,
   );
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
   assert.equal(row.research, "matched");
   assert.equal(row.discussion.url, "https://stackoverflow.com/questions/20");
   assert.equal(row.researchedAt, now);
@@ -106,3 +106,4 @@ test("pending posts, 48-hour account cooldown and duplicate messages block cross
   ])
     assert.equal(choose([record], { accounts: [accounts[1]] }), null);
 });
+

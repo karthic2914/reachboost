@@ -26,8 +26,8 @@ export function optimizeStrategy({intelligence,visibility,opportunities=[],histo
  const unexplored=eligible.filter(k=>!samples.has(k.phrase)&&k.phrase!==lastExplored);
  for(const k of [...unexplored,...eligible]){if(queries.length>=3)break;add(k);}
  if(!queries.length)queries.push(...intelligence.queries.slice(0,3));
- const measured=promotions.filter(p=>p.status==="published"&&p.tracking_enabled===true&&Number.isFinite(Date.parse(p.published_at))&&now-Date.parse(p.published_at)>=DAY);
- const referralRequests=measured.reduce((sum,p)=>sum+(numeric(p.referral_requests)||0),0);
+ const measured=promotions.filter(p=>p.status==="published"&&p.tracking_enabled===true&&Number.isFinite(Date.parse(p.published_at))&&now-Date.parse(p.published_at)>=2*DAY&&numeric(p.referral_48h)!==null);
+ const referralRequests=measured.reduce((sum,p)=>sum+(numeric(p.referral_48h)||0),0);
  const actions=[];
  if(objectives.includes("visibility")||!objectives.length)actions.push({type:"search",action:"sample_next_queries",queries});
  if(objectives.includes("audience")||!objectives.length)actions.push({type:"audience",action:"refresh_relevant_discussions",queries});
@@ -37,3 +37,4 @@ export function optimizeStrategy({intelligence,visibility,opportunities=[],histo
  else actions.push({type:"distribution",action:"await_measurable_authorized_distribution"});
  return {generatedAt:new Date(now).toISOString(),priorities,nextQueries:queries,explorationQuery:queries[2]||null,performance:{status:baseline?"observed":"insufficient_history",elapsedDays:elapsed,changes,referralRequests,measuredPromotions:measured.length,causalAttribution:false},actions,scope:"Automatically optimizes research priorities; external publication and metadata edits require authorization."};
 }
+

@@ -15,10 +15,11 @@ export async function followReferral(request: Request, column: "id" | "slug", va
     const automated = request.method !== "GET" || !agent || /bot|crawl|spider|preview|facebookexternalhit|embed|cardyb|mastodon|curl|wget|python|headless|monitor/i.test(agent) || /prefetch|preview/i.test(request.headers.get("purpose") || request.headers.get("sec-purpose") || "");
     let referrer = null;
     try { referrer = new URL(request.headers.get("referer") || "").hostname.slice(0, 253); } catch { /* Often withheld. */ }
-    if (!automated) await pool.query("INSERT INTO promotion_referrals(action_id,referrer) VALUES($1,$2)", [row.id, referrer]).catch(() => {});
+    if (!automated) await pool.query("INSERT INTO promotion_referrals(action_id,referrer) VALUES($1,$2)", [row.id, referrer]).catch(() => { console.error("Referral recording failed"); });
     const response = NextResponse.redirect(destination, 302);
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("X-Robots-Tag", "noindex");
     return response;
   } catch { return new Response("Unavailable", { status: 503 }); }
 }
+
