@@ -178,22 +178,24 @@ export default function Dashboard() {
     }
   }
 
-  async function launch() {
+  async function launch(channelLink?:string) {
+    const input=channelLink || url;
+    const existing=channelLink ? campaigns.find(c=>sameContent(c.url,input)) : duplicateCampaign;
     setError(""); setNotice(""); setResults([]); setOpportunities([]); setDiscoveryWarning("");
-    const detected = detect(url);
-    if (!detected || (platform && platform !== detected)) { setError("Enter a valid HTTPS URL matching your platform."); return; }
+    const detected = detect(input);
+    if (!detected || (!channelLink && platform && platform !== detected)) { setError("Enter a valid HTTPS URL matching your platform."); return; }
     if (detected !== "YouTube" && !content.trim()) { setError("Enter a content topic."); return; }
-    if (detected === "YouTube" && !/^[A-Za-z0-9_-]{11}$/.test(videoId(url))) { setError("Enter a YouTube video URL."); return; }
-    if (duplicateCampaign) { await boostCampaign(duplicateCampaign); return; }
+    if (detected === "YouTube" && !/^[A-Za-z0-9_-]{11}$/.test(videoId(input))) { setError("Enter a YouTube video URL."); return; }
+    if (existing) { await boostCampaign(existing); return; }
     setBusy(true);
     try {
       let stats: Stats | undefined;
-      if (detected === "YouTube") { try { stats = await fetchStats(url); } catch (e) { if (!content.trim()) throw e; setError("Video statistics unavailable; continuing with promotion planning."); } }
+      if (detected === "YouTube") { try { stats = await fetchStats(input); } catch (e) { if (channelLink || !content.trim()) throw e; setError("Video statistics unavailable; continuing with promotion planning."); } }
       const topic = stats?.title?.slice(0, 200) || content.trim();
       const metadata = [stats?.title, ...(stats?.tags || [])].join(" ").toLowerCase();
       const suggestedAudience = /coding|programming|developer|javascript|software|web development/.test(metadata) ? "Software developers, web developers" + (/\bai\b|artificial intelligence/.test(metadata) ? ", AI enthusiasts" : "") : /\bai\b|artificial intelligence/.test(metadata) ? "AI enthusiasts" : /cooking|recipe|food/.test(metadata) ? "Home cooks and food enthusiasts" : /gaming|gameplay/.test(metadata) ? "Gaming enthusiasts" : "";
-      const targetAudience = audience.trim() || suggestedAudience;
-      const normalized = detected==="YouTube" ? "https://www.youtube.com/watch?v="+videoId(url) : url.trim();
+      const targetAudience = (!channelLink && audience.trim()) || suggestedAudience;
+      const normalized = detected==="YouTube" ? "https://www.youtube.com/watch?v="+videoId(input) : input.trim();
       let saved = {id:crypto.randomUUID(),post_url:normalized,topic,target_audience:targetAudience,created_at:new Date().toISOString(),already_exists:false};
       if(storageToken){
         const response = await fetch("/api/campaigns",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({platform:detected,post_url:normalized,topic,target_audience:targetAudience})});
@@ -300,10 +302,7 @@ export default function Dashboard() {
       {/* </div></div>} */}
 
       {/* Campaign creation is retained and reused directly in Smart Boost. */}
-      {tab==="Distribution" && !current && <ContentList onPrepare={link=>{
-        setUrl(link);setPlatform("YouTube");setContent("");setAudience("");
-        document.getElementById("post-url")?.focus();
-      }} campaigns={campaigns} signedIn={storageToken} busy={busy} onOpen={c=>void boostCampaign(c)}/>}
+      {tab==="Distribution" && !current && <ContentList onPrepare={link=>void launch(link)} campaigns={campaigns} signedIn={storageToken} busy={busy} onOpen={c=>void boostCampaign(c)}/>}
       {tab==="Distribution" && !current && <div className="rb-create card"><div className="card-body">
         <form onSubmit={e=>{e.preventDefault();void launch();}}>
           <div className="rb-quick-form">
